@@ -66,7 +66,7 @@ jobs:
       - name: Install adapter CLIs
         run: |
           npm install --global @oh-my-pi/pi-coding-agent opencode-ai @github/copilot @openai/codex
-          omp --version
+          npm ls --global --depth=0 @oh-my-pi/pi-coding-agent
 
       # `codex app-server` reads its credentials from the login store, not from OPENAI_API_KEY.
       - name: Sign in to Codex with the OpenAI API key
