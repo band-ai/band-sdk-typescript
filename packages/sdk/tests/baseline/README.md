@@ -51,6 +51,11 @@ Incomplete nightly acceptance keeps the overall workflow red even when executed 
 See [the coverage audit](coverage.md) for the remaining prerequisites and the
 separate Codex ACP opt-in scenario.
 
+`adapters.acpMcpSession` uses a scripted ACP subprocess to verify session reuse
+and a real Band roster change through the session's MCP server without a model.
+`adapters.ompAcp.mcpCompatibility` exercises that roster flow with OMP and Gemini.
+The nightly logs the installed OMP version in **Install adapter CLIs**.
+
 Download `baseline-scorecard` for `sdk-live.json`, `plugin-live.json`, the SDK matrix and failure
 diagnostics; `baseline-report` contains the assembled `report.json` and `report.md`. Missing,
 malformed, interrupted or partial evidence fails integrity. A failure before test collection

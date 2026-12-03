@@ -64,7 +64,9 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Install adapter CLIs
-        run: npm install --global @oh-my-pi/pi-coding-agent opencode-ai @github/copilot @openai/codex
+        run: |
+          npm install --global @oh-my-pi/pi-coding-agent opencode-ai @github/copilot @openai/codex
+          omp --version
 
       # `codex app-server` reads its credentials from the login store, not from OPENAI_API_KEY.
       - name: Sign in to Codex with the OpenAI API key
