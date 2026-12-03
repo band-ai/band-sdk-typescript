@@ -7,44 +7,44 @@
 import { expect } from "vitest";
 
 import type { AgentIdentity } from "../../toolkit/agents";
+import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
 import { assertReplied } from "../../toolkit/assertMessages";
+import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";
 import { history, MESSAGE_TYPE, observeRoom } from "../../toolkit/observeMessages";
 import type { Cast } from "../../toolkit/perAdapter";
 import { type Room, Rooms } from "../../toolkit/rooms";
 import { uniqueMarker } from "./markers";
 
-export interface RosterChange {
-  /** The helper the agent added, by name — what its tool call names. */
-  helperName: string;
-}
-
-export async function addsHelperThroughMcp({ agents: [agent], room, cells: [cell] }: Cast): Promise<RosterChange> {
+export async function addsHelperThroughMcp({ agents: [agent], room, cells: [cell] }: Cast): Promise<void> {
   await using helper = await cell!.provision("helper");
   const first = uniqueMarker("FIRST");
   const mcp = uniqueMarker("MCP");
   const second = uniqueMarker("SECOND");
+  const observer = observeRoom(room);
+  const delivery = observeAgent(agent!, room);
 
-  await Rooms.sendMention(room, agent!, `Reply with exactly ${first}.`);
-  assertReplied(await observeRoom(room).untilReplyMatching(agent!, (message) => message.content.includes(first)));
+  const firstTurn = await Rooms.sendMention(room, agent!, `Reply with exactly ${first}.`);
+  assertReplied(await observer.untilReplyMatching(agent!, (message) => message.content.includes(first)));
+  assertDeliveryStatus(await delivery.untilProcessed(firstTurn), DELIVERY_STATUS.processed);
 
-  await Rooms.sendMention(
+  const secondTurn = await Rooms.sendMention(
     room,
     agent!,
     `Use the band_add_participant MCP tool to add the available agent named ${helper.name} to this room as a member. ` +
       "This changes the room roster and cannot be done by replying with text. " +
       `After it succeeds, reply in one message with the exact secret word from your previous turn, then ${mcp}, then ${second}.`,
   );
-  const reply = await observeRoom(room).untilReplyMatching(agent!, (message) =>
+  const reply = await observer.untilReplyMatching(agent!, (message) =>
     [first, mcp, second].every((marker) => message.content.includes(marker)),
   );
   assertReplied(reply);
+  assertDeliveryStatus(await delivery.untilProcessed(secondTurn), DELIVERY_STATUS.processed);
   const participants = await Rooms.participantIds(room);
   // The reply alone can't tell a failed add from a skipped one; the agent's tool events can.
   const toolEvents = participants.includes(helper.id) ? [] : await agentToolEvents(room, agent!);
   expect(participants, `the helper joined through band_add_participant; the agent's tool events: ${toolEvents.join(" | ")}`).toContain(
     helper.id,
   );
-  return { helperName: helper.name };
 }
 
 const TOOL_EVENT_TYPES: ReadonlySet<string> = new Set([MESSAGE_TYPE.ToolCall, MESSAGE_TYPE.ToolResult]);
