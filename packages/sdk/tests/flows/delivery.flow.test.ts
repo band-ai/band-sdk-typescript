@@ -49,6 +49,25 @@ function publicationOf(result: unknown): unknown {
 }
 
 describe("Message delivery in a Band room", () => {
+  it("makes a reply visible before the inbound message is marked processed", async () => {
+    const reply = "scripted reply";
+    const adapter = new GenericAdapter(async ({ tools }) => {
+      await tools.sendMessage(reply, [ADA.id]);
+    });
+    await using session = await BandPlatform.join(adapter, [ADA]);
+    const mark = session.room.holdNextProcessed();
+    const inbound = await session.room.say(ADA.id, ASK);
+
+    try {
+      expect(await mark.sending).toEqual([inbound]);
+      expect(session.room.messages.map(({ content }) => content)).toEqual([reply]);
+      expect(session.room.outcomes(inbound)).toEqual([]);
+    } finally {
+      mark.release();
+    }
+    expect(await session.room.outcome(inbound)).toBe("processed");
+  });
+
   it("anchors every post of a turn at its trigger, as the agent's own: notices, tool calls and direct replies", async () => {
     const adapter = new GenericAdapter(async ({ tools }) => {
       await tools.sendNotice("working on it", [ADA.id]);
