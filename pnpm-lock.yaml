@@ -44,8 +44,8 @@ importers:
         specifier: '>=0.91.1 <1.0.0'
         version: 0.120.0(zod@4.6.7)
       '@band-ai/band-sdk-core':
-        specifier: 7.0.0
-        version: 7.0.0
+        specifier: 7.0.1
+        version: 7.0.1
       '@band-ai/rest-client':
         specifier: 0.0.167
         version: 0.0.167
@@ -420,8 +420,8 @@ packages:
     resolution: {integrity: sha512-WCsemW40Cpc6gouC1SrY6PBaZ+oLRlEVY9XBvZBI7il/HyUrb2nJ505wE1MHEFyDZNnrWDEuy4jL50WVHfTTSQ==}
     engines: {node: '>=6.9.0'}
 
-  '@band-ai/band-sdk-core@7.0.0':
-    resolution: {integrity: sha512-dfEdvmaGbJbDsXezUNhvqEjKGy7HGV7B2mIEo2y/YiBLhSsmFqfzjNbZYXEcItiMWPmJEiWSGF63lshFTOwg8g==}
+  '@band-ai/band-sdk-core@7.0.1':
+    resolution: {integrity: sha512-NiT0dwjELqyKRVBuA1YvJ5wwp45bRFiri1HuH4UJYkRTSCS0fgUaOquRKMwe1065+xIzqGaebtpFmC3jIGzRxw==}
 
   '@band-ai/rest-client@0.0.167':
     resolution: {integrity: sha512-DXGQH34+DiuidS3RFVgNmuLKbsEIwfXVpvpklwltBVkzqmiGUMa+UIzPcPQr9D2ACotgHt9eiFKsRFTjkkvi5w==}
@@ -2053,6 +2053,9 @@ packages:
 
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
+
+  '@types/estree@1.0.11':
+    resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
 
   '@types/estree@1.0.8':
     resolution: {integrity: sha512-dWHzHa2WqEXI/O1E9OjrocMTKJl2mSrEolh1Iomrv6U+JuNwaHXsXx9bLu5gG7BUWFIN0skIQJQ/L1rIex4X6w==}
@@ -5281,7 +5284,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.11
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@band-ai/band-sdk-core@7.0.0': {}
+  '@band-ai/band-sdk-core@7.0.1': {}
 
   '@band-ai/rest-client@0.0.167': {}
 
@@ -6701,6 +6704,8 @@ snapshots:
   '@types/esrecurse@4.3.1': {}
 
   '@types/estree@1.0.10': {}
+
+  '@types/estree@1.0.11': {}
 
   '@types/estree@1.0.8': {}
 
@@ -9206,7 +9211,7 @@ snapshots:
 
   rollup@4.68.8:
     dependencies:
-      '@types/estree': 1.0.10
+      '@types/estree': 1.0.11
     optionalDependencies:
       '@rollup/rollup-android-arm-eabi': 4.68.8
       '@rollup/rollup-android-arm64': 4.68.8
