@@ -182,7 +182,7 @@
     "@linear/sdk": "^103.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@openai/codex-sdk": "^0.169.0",
-    "@opencode-ai/sdk": "^1.19.5",
+    "@opencode-ai/sdk": "^1.19.6",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
