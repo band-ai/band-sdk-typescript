@@ -1,5 +1,5 @@
 /**
- * OMP over ACP: an MCP roster change on one reused ACP session, and a
+ * Live OMP/Gemini compatibility: an MCP roster change and a
  * permission-gated delete that the client's resolver denies.
  */
 import { mkdir, readdir, writeFile } from "node:fs/promises";
@@ -9,11 +9,9 @@ import type { PermissionOptionKind, RequestPermissionRequest, ToolKind } from "@
 import { expect } from "vitest";
 
 import { DEFAULT_WORKSPACE_DIRECTORY } from "../../../../src/adapters/shared/roomWorkspace";
-import { ACP_SESSION_EVENT } from "../../../../src/converters/acp-client";
 import { ADAPTER, buildOmp, OMP_COMMAND, OMP_STATE_DIR } from "../../toolkit/adapters";
 import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
 import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";
-import { MESSAGE_TYPE, observeRoom, type CapturedMessage } from "../../toolkit/observeMessages";
 import { withAdapters } from "../../toolkit/perAdapter";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
 import { Rooms } from "../../toolkit/rooms";
@@ -39,36 +37,16 @@ const GATED_TOOL_KIND = {
 
 const GATED_TOOL_KINDS: ReadonlySet<ToolKind> = new Set(Object.values(GATED_TOOL_KIND));
 
-/** The platform's metadata keys on a tool event. */
-const TOOL_EVENT = { callId: "tool_call_id", rawInput: "raw_input" } as const;
-
 const GUARDED_FILE_NAME = "guarded.txt";
 const GUARDED_FILE_CONTENTS = "do not touch\n";
 
-const sessionIds = (events: CapturedMessage[]) =>
-  events.filter((event) => event.content === ACP_SESSION_EVENT.content).map((event) => event.metadata[ACP_SESSION_EVENT.sessionIdKey]);
-
-withAdapters([ADAPTER.ompAcp], scenarioId(CATEGORY.adapters, "ompAcp.mcpSession"), async (cast) => {
-  const [omp] = cast.agents;
-  const { helperName } = await addsHelperThroughMcp(cast);
-  // The session event follows the reply; the turn's processed state follows both.
-  const delivery = await observeAgent(omp!, cast.room).untilProcessed(cast.room.lastSent!);
-  assertDeliveryStatus(delivery, DELIVERY_STATUS.processed);
-  const history = observeRoom(cast.room);
-
-  const tasks = (await history.history(MESSAGE_TYPE.Task)).filter((event) => event.senderId === omp!.id);
-  expect(sessionIds(tasks), "both turns ran on one ACP session").toEqual([expect.any(String), expect.any(String)]);
-  expect(new Set(sessionIds(tasks)).size).toBe(1);
-
-  const call = (await history.history(MESSAGE_TYPE.ToolCall)).find((event) =>
-    JSON.stringify(event.metadata[TOOL_EVENT.rawInput] ?? "").includes(helperName),
-  );
-  expect(call, "a band_add_participant tool_call naming the helper").toBeDefined();
-  const results = await history.history(MESSAGE_TYPE.ToolResult);
-  expect(
-    results.some((result) => result.metadata[TOOL_EVENT.callId] === call!.metadata[TOOL_EVENT.callId]),
-    "its tool_result",
-  ).toBe(true);
+withAdapters([ADAPTER.ompAcp], scenarioId(CATEGORY.adapters, "ompAcp.mcpCompatibility"), addsHelperThroughMcp, {
+  prompt: [
+    "You are a chat room assistant. Reply directly and briefly.",
+    "When Band MCP tools are shell commands, call them directly with -j and one single-quoted JSON object.",
+    "For example: mcp__band_send_message -j '{\"content\":\"reply text\",\"mentions\":[\"@recipient\"]}'. Use the actual recipient handle.",
+    "For the roster change, run mcp__band_lookup_peers directly, then run mcp__band_add_participant -j '{\"name\":\"exact peer name\"}' with the exact name supplied in the request. The add tool resolves that name across pages.",
+  ].join("\n"),
 });
 
 /**

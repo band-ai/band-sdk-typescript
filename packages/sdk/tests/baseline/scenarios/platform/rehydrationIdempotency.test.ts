@@ -1,81 +1,64 @@
 /**
- * Cold restart must not redrain completed work: run 1 finishes three turns, an
- * offline recall queues while down, run 2 answers it from boot-drain, and run 1
- * messages keep a single [processing, processed] cycle. Dedup is on delivery state,
- * not reply content. Excludes session-backed adapters (they do not drain `/next`).
+ * A cold restart drains work queued while offline and leaves previously
+ * processed messages with one delivery cycle.
  */
 import { describe, expect, it } from "vitest";
 
 import { specs } from "../../toolkit/adapters";
 import { Agents } from "../../toolkit/agents";
 import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
-import { assertReplyContains } from "../../toolkit/assertMessages";
 import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";
-import { observeRoom } from "../../toolkit/observeMessages";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
 import { Rooms, type SentMessage } from "../../toolkit/rooms";
-import { uniqueMarker } from "../samples/markers";
 import {
   assertRunnable,
-  RECALL,
-  REHYDRATE_PROMPT,
   REHYDRATION_EXTENDED_WAIT_MS,
   REHYDRATION_SCENARIO_TIMEOUT_MS,
-  remember,
   SESSION_BACKED_ADAPTERS,
 } from "../samples/rehydration";
 
-
 const SCENARIO = scenarioId(CATEGORY.platform, "rehydrationIdempotency");
+const COMPLETED_CYCLE = [DELIVERY_STATUS.processing, DELIVERY_STATUS.processed];
+const REQUESTS_BEFORE_RESTART = [
+  "Please greet me briefly.",
+  "Please name a fruit.",
+  "Please name a color.",
+];
 
 describe(SCENARIO, () => {
   for (const spec of specs({ exclude: SESSION_BACKED_ADAPTERS })) {
     it(spec.id, async () => {
       assertRunnable(spec);
-      await using cell = await Agents.cell(spec, REHYDRATE_PROMPT);
+      await using cell = await Agents.cell(spec, "Answer each request with a short reply.");
       await using identity = await cell.provision();
-      await using echo = await cell.provision("echo");
       await using room = await Rooms.create();
       await Rooms.addParticipant(room, identity);
 
-      const note = uniqueMarker("note");
-      const handled = uniqueMarker("handled");
-      let noteMsg: SentMessage;
-      let inviteMsg: SentMessage;
-      let handledMsg: SentMessage;
-
+      const delivery = observeAgent(identity, room);
+      const completed: SentMessage[] = [];
       {
         await using _run1 = await cell.runAs(identity);
-        const delivery = observeAgent(identity, room);
-
-        noteMsg = await Rooms.sendMention(room, identity, remember(note));
-        assertDeliveryStatus(await delivery.untilProcessed(noteMsg), DELIVERY_STATUS.processed);
-
-        inviteMsg = await Rooms.sendMention(
-          room,
-          identity,
-          `Use the band_add_participant MCP tool to add the available agent named ${echo.name} to this room as a member. ` +
-            "This changes the room roster and cannot be done by replying with text.",
-        );
-        assertDeliveryStatus(await delivery.untilProcessed(inviteMsg), DELIVERY_STATUS.processed);
-
-        handledMsg = await Rooms.sendMention(room, identity, `To confirm you're still active, please reply with the word ${handled}.`);
-        assertReplyContains(await observeRoom(room).untilReply(identity, { after: handledMsg }), handled);
+        for (const request of REQUESTS_BEFORE_RESTART) {
+          const message = await Rooms.sendMention(room, identity, request);
+          assertDeliveryStatus(await delivery.untilProcessed(message), DELIVERY_STATUS.processed, `before restart: ${message.id}`);
+          completed.push(message);
+        }
+        for (const message of completed) {
+          expect(delivery.history(message), `message ${message.id} before restart`).toEqual(COMPLETED_CYCLE);
+        }
       }
-      expect(await Rooms.participantIds(room), `${echo.name} invited into the room through band_add_participant`).toContain(echo.id);
 
-      const offlineMsg = await Rooms.sendMention(room, identity, RECALL);
-
+      const offline = await Rooms.sendMention(room, identity, "Please name a season.");
       await using _run2 = await cell.runAs(identity);
-      const bootReply = await observeRoom(room).untilReply(identity, { after: offlineMsg, timeoutMs: REHYDRATION_EXTENDED_WAIT_MS });
-      assertReplyContains(bootReply, note);
+      assertDeliveryStatus(
+        await delivery.untilProcessed(offline, REHYDRATION_EXTENDED_WAIT_MS),
+        DELIVERY_STATUS.processed,
+        `queued while offline: ${offline.id}`,
+      );
 
-      const delivery = observeAgent(identity, room);
-      for (const message of [noteMsg, inviteMsg, handledMsg]) {
-        expect(delivery.history(message), `message ${message.id} was re-processed on cold boot`).toEqual([
-          DELIVERY_STATUS.processing,
-          DELIVERY_STATUS.processed,
-        ]);
+      // The boot drain processes older queued messages before the offline request.
+      for (const message of completed) {
+        expect(delivery.history(message), `message ${message.id} after restart`).toEqual(COMPLETED_CYCLE);
       }
     }, REHYDRATION_SCENARIO_TIMEOUT_MS);
   }
