@@ -9,7 +9,7 @@ import { expect } from "vitest";
 import { z } from "zod";
 
 import type { ListMemoriesArgs, MemoryRecord, StoreMemoryArgs } from "../../../../src/contracts/dtos";
-import { MEMORY_SEGMENT, MEMORY_STORE_SCOPE, MEMORY_SYSTEM, MEMORY_TYPE } from "../../../../src/contracts/memory";
+import { MEMORY_LIST_SCOPE, MEMORY_SEGMENT, MEMORY_STORE_SCOPE, MEMORY_SYSTEM, MEMORY_TYPE } from "../../../../src/contracts/memory";
 import { MEMORY_TOOL_NAMES, type TOOL_MODELS } from "../../../../src/contracts/toolSchemas";
 import type { AgentIdentity } from "../../toolkit/agents";
 import { toolCalls, type ToolCallEvent } from "../../toolkit/observeMessages";
@@ -116,6 +116,11 @@ export function storeTwoTiersRequest(marker: string): string {
 export async function memoryCalls(room: Room, agent: AgentIdentity): Promise<ToolCallEvent[]> {
   const calls = await toolCalls(room, agent, { includeMemory: true });
   return calls.filter((call) => MEMORY_TOOL_NAMES.has(call.name));
+}
+
+/** List filters for the agent's own private memories that carry `marker`. */
+export function privateWith(marker: string): ListMemoriesArgs {
+  return { scope: MEMORY_LIST_SCOPE.agent, content_query: marker };
 }
 
 /** The memories the platform holds for `agent` under `filter`, as the agent itself reads them. */
