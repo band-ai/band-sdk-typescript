@@ -1,6 +1,6 @@
 {
   "name": "@band-ai/sdk",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Band TypeScript SDK core runtime",
   "license": "MIT",
   "repository": {
@@ -99,7 +99,7 @@
     "@band-ai/rest-client": "0.0.167",
     "js-yaml": "^5.5.0",
     "phoenix": "1.8.16",
-    "ws": "^8.22.1",
+    "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
@@ -177,11 +177,11 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",
     "@ai-sdk/anthropic": "^4.0.107",
-    "@anthropic-ai/claude-agent-sdk": "^0.3.319",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.330",
     "@langchain/openai": "~1.2.13",
-    "@linear/sdk": "^101.1.0",
+    "@linear/sdk": "^103.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@openai/codex-sdk": "^0.167.0",
+    "@openai/codex-sdk": "^0.169.0",
     "@opencode-ai/sdk": "^1.19.5",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",

@@ -1,65 +1,56 @@
-/**
- * A cold restart drains work queued while offline and leaves previously
- * processed messages with one delivery cycle.
- */
 import { describe, expect, it } from "vitest";
 
-import { specs } from "../../toolkit/adapters";
+import { GenericAdapter } from "../../../../src/adapters/GenericAdapter";
+import { LIVE_EVENT_TIMEOUT_MS } from "../../../integration/support/liveHarness";
 import { Agents } from "../../toolkit/agents";
-import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
-import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
-import { Rooms, type SentMessage } from "../../toolkit/rooms";
-import {
-  assertRunnable,
-  REHYDRATION_EXTENDED_WAIT_MS,
-  REHYDRATION_SCENARIO_TIMEOUT_MS,
-  SESSION_BACKED_ADAPTERS,
-} from "../samples/rehydration";
+import { Rooms } from "../../toolkit/rooms";
 
 const SCENARIO = scenarioId(CATEGORY.platform, "rehydrationIdempotency");
-const COMPLETED_CYCLE = [DELIVERY_STATUS.processing, DELIVERY_STATUS.processed];
-const REQUESTS_BEFORE_RESTART = [
-  "Please greet me briefly.",
-  "Please name a fruit.",
-  "Please name a color.",
-];
+const BACKLOG_POLL_INTERVAL_MS = 500;
+
+function recordTurns() {
+  const handled: string[] = [];
+  const adapter = new GenericAdapter(async ({ message, tools }) => {
+    handled.push(message.id);
+    tools.turn.settle();
+  });
+  return { adapter, handled };
+}
 
 describe(SCENARIO, () => {
-  for (const spec of specs({ exclude: SESSION_BACKED_ADAPTERS })) {
-    it(spec.id, async () => {
-      assertRunnable(spec);
-      await using cell = await Agents.cell(spec, "Answer each request with a short reply.");
-      await using identity = await cell.provision();
-      await using room = await Rooms.create();
-      await Rooms.addParticipant(room, identity);
+  it("drains offline messages without executing completed turns again", async () => {
+    await using identity = await Agents.provision(SCENARIO, "agent");
+    await using room = await Rooms.create();
+    await Rooms.addParticipant(room, identity);
 
-      const delivery = observeAgent(identity, room);
-      const completed: SentMessage[] = [];
-      {
-        await using _run1 = await cell.runAs(identity);
-        for (const request of REQUESTS_BEFORE_RESTART) {
-          const message = await Rooms.sendMention(room, identity, request);
-          assertDeliveryStatus(await delivery.untilProcessed(message), DELIVERY_STATUS.processed, `before restart: ${message.id}`);
-          completed.push(message);
-        }
-        for (const message of completed) {
-          expect(delivery.history(message), `message ${message.id} before restart`).toEqual(COMPLETED_CYCLE);
-        }
-      }
+    const nextMessageId = async () => (await identity.rest.getNextMessage({ chatId: room.id }))?.id ?? null;
+    // An empty platform backlog is the completion barrier for the messages each run handled.
+    const untilDrained = (message: string) => expect.poll(nextMessageId, {
+      message,
+      interval: BACKLOG_POLL_INTERVAL_MS,
+      timeout: LIVE_EVENT_TIMEOUT_MS,
+    }).toBeNull();
 
-      const offline = await Rooms.sendMention(room, identity, "Please name a season.");
-      await using _run2 = await cell.runAs(identity);
-      assertDeliveryStatus(
-        await delivery.untilProcessed(offline, REHYDRATION_EXTENDED_WAIT_MS),
-        DELIVERY_STATUS.processed,
-        `queued while offline: ${offline.id}`,
-      );
+    const first = recordTurns();
+    const completed = [
+      await Rooms.sendMention(room, identity, "First turn"),
+      await Rooms.sendMention(room, identity, "Second turn"),
+    ];
+    expect(await nextMessageId()).toBe(completed[0].id);
+    {
+      await using _running = await Agents.runAs(identity, first.adapter);
+      await untilDrained("initial backlog should be empty before shutdown");
+    }
+    expect(first.handled).toEqual(completed.map(({ id }) => id));
 
-      // The boot drain processes older queued messages before the offline request.
-      for (const message of completed) {
-        expect(delivery.history(message), `message ${message.id} after restart`).toEqual(COMPLETED_CYCLE);
-      }
-    }, REHYDRATION_SCENARIO_TIMEOUT_MS);
-  }
+    const restarted = recordTurns();
+    const offline = await Rooms.sendMention(room, identity, "Queued during shutdown");
+    expect(await nextMessageId()).toBe(offline.id);
+    {
+      await using _running = await Agents.runAs(identity, restarted.adapter);
+      await untilDrained("offline message should leave the backlog after restart");
+    }
+    expect(restarted.handled).toEqual([offline.id]);
+  });
 });
