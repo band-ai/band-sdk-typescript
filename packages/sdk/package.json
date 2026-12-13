@@ -3,6 +3,7 @@
   "version": "4.0.0",
   "description": "Band TypeScript SDK core runtime",
   "license": "MIT",
+  "homepage": "https://docs.band.ai",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/band-ai/band-sdk-typescript.git",
