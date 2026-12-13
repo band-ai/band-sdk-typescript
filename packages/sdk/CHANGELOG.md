@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [4.0.1](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.0...sdk-v4.0.1) (2026-12-13)
+
+
+### Documentation
+
+* **sdk:** link the npm page to the Band docs ([#479](https://github.com/band-ai/band-sdk-typescript/issues/479)) ([ae589eb](https://github.com/band-ai/band-sdk-typescript/commit/ae589ebc6c51738ff4e6527746a214b145a3f526))
+
 ## [4.0.0](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v3.0.0...sdk-v4.0.0) (2026-11-27)
 
 
