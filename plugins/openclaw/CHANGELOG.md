@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/band-ai/band-sdk-typescript/compare/openclaw-channel-band-v1.0.0...openclaw-channel-band-v1.0.1) (2026-12-13)
+
+
+### Documentation
+
+* add the Band banner and badges to the SDK and OpenClaw READMEs ([#477](https://github.com/band-ai/band-sdk-typescript/issues/477)) ([ba7cc5f](https://github.com/band-ai/band-sdk-typescript/commit/ba7cc5f8e9552e8468f1a4ffac4620cffbf980e6))
+
 ## [1.0.0](https://github.com/band-ai/band-sdk-typescript/compare/openclaw-channel-band-v0.4.0...openclaw-channel-band-v1.0.0) (2026-11-09)
 
 
