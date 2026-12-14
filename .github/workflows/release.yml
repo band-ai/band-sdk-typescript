@@ -104,7 +104,7 @@ jobs:
         # workflow that publishes to npm; Dependabot updates this SHA with each
         # release. The release state below reads its per-package outputs, keyed
         # by package path (`packages/sdk--release_created`).
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.0; immutable pin protects tag and release creation
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2; immutable pin protects tag and release creation
         id: release
         with:
           token: ${{ steps.app_token_generator.outputs.token }}
