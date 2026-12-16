@@ -28,6 +28,8 @@ export interface McpToolRegistration {
   name: string;
   description: string;
   inputSchema: McpToolInputSchema;
+  /** Preserve undeclared arguments when the handler needs to inspect them. */
+  preserveUnknownArguments?: boolean;
   /** Passed to the client in `tools/list`, e.g. `anthropic/alwaysLoad`. */
   _meta?: Record<string, unknown>;
   /**
@@ -99,9 +101,10 @@ export function registerTools(
   try {
     for (const reg of registrations) {
       const zodShape = buildZodShape(z, reg.inputSchema.properties, new Set(reg.inputSchema.required));
+      const inputSchema = reg.preserveUnknownArguments ? z.looseObject(zodShape) : z.object(zodShape);
       registered.set(reg.name, mcpServer.registerTool(
         reg.name,
-        { description: reg.description, inputSchema: z.object(zodShape), _meta: reg._meta },
+        { description: reg.description, inputSchema, _meta: reg._meta },
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- MCP SDK handler signature is complex; our McpToolResult is compatible
         async (args: Record<string, unknown>): Promise<any> => reg.execute(args),
       ));
