@@ -1,6 +1,7 @@
 import type { ChatParticipant } from "../client/rest/types";
 import { UNVERIFIED_PARTICIPANTS } from "../contracts/everyone";
 import type { MentionReference } from "../contracts/dtos";
+import { asOptionalRecord } from "../core/coercion";
 import { ValidationError } from "../core/errors";
 
 export function requireEveryoneSender(senderId: unknown): string {
@@ -20,14 +21,18 @@ export function resolveEveryoneMentions(
 
   const seen = new Set<string>();
   const mentions: Array<MentionReference & { name: string }> = [];
-  for (const participant of participants) {
-    const id = participant?.id;
+  for (const value of participants) {
+    const { id, name, handle } = asOptionalRecord(value) ?? {};
     if (typeof id !== "string" || id.trim().length === 0 || seen.has(id)) {
       throw new ValidationError(UNVERIFIED_PARTICIPANTS);
     }
     seen.add(id);
     if (id !== senderId) {
-      mentions.push({ id, handle: participant.handle ?? undefined, name: participant.name });
+      mentions.push({
+        id,
+        handle: typeof handle === "string" ? handle : undefined,
+        name: typeof name === "string" ? name : id,
+      });
     }
   }
 
