@@ -1,6 +1,9 @@
 import { UnsupportedFeatureError, ValidationError } from "../../core/errors";
 import { currentDelivery, toolErrorResult } from "../messageDelivery";
 import { currentTurn } from "../../core/turnScope";
+import { usesEveryone } from "../../contracts/everyone";
+import { requireEveryoneSender, resolveEveryoneMentions } from "../everyone";
+import { cutShort } from "../turnRevocation";
 import { SCOPED_TOOL_EXECUTOR, withToolActivity } from "../workingState";
 import { resolveLogger, type Logger } from "../../core/logger";
 import { receiptIdOf, type PublicationEngine } from "../journal/publication";
@@ -91,6 +94,8 @@ import {
 
 interface AgentToolsOptions {
   roomId: string;
+  /** Reads the authenticated sender's identity from the same credentials as rest. */
+  authenticatedAgentId?: () => Promise<string | undefined>;
   rest: AgentToolsRestApi;
   roster?: ParticipantRoster;
   capabilities?: Partial<AgentToolsCapabilities>;
@@ -160,6 +165,7 @@ export class AgentTools implements AgentToolsProtocol {
   public readonly roomId: string;
   public readonly capabilities: Readonly<AgentToolsCapabilities>;
   private readonly rest: AgentToolsRestApi;
+  private readonly authenticatedAgentId: AgentToolsOptions["authenticatedAgentId"];
   private readonly roster: ParticipantRoster;
   private readonly adapterTools: AdapterToolsProtocol;
   private readonly toolHandlers: Record<string, ToolHandler>;
@@ -170,6 +176,7 @@ export class AgentTools implements AgentToolsProtocol {
   public constructor(options: AgentToolsOptions) {
     this.roomId = options.roomId;
     this.rest = options.rest;
+    this.authenticatedAgentId = options.authenticatedAgentId;
     this.roster = options.roster ?? new ParticipantRoster();
     this.logger = resolveLogger(options.logger);
     this.publication = options.publication;
@@ -219,11 +226,12 @@ export class AgentTools implements AgentToolsProtocol {
     content: string,
     mentions: MentionInput,
     operationId: unknown,
+    everyone = false,
   ): Promise<ToolOperationResult> {
     // A keyed operation's record stands on its inputs: a call missing a field
     // the schema requires is refused before any record or post, like a
     // schema-invalid call, never delivered over the retrying legacy path.
-    if (typeof content !== "string" || content.length === 0 || mentions.length === 0) {
+    if (typeof content !== "string" || content.length === 0 || (!everyone && mentions.length === 0)) {
       throw new OperationUnsupportedError("invalid-input");
     }
     const { publication, messageId } = this.keyedPublication();
@@ -239,9 +247,10 @@ export class AgentTools implements AgentToolsProtocol {
       // resolution of it: a roster change may re-resolve names, it never
       // retargets a keyed operation.
       mentions: mentionInputsAsStrings(mentions),
+      everyone,
       messageId,
       prepare: async () => {
-        const resolvedMentions = await this.resolveMentionsAgainstRoster(mentions);
+        const resolvedMentions = await this.resolveMessageMentions(mentions, everyone);
         const recipients = mentionInputsAsStrings(resolvedMentions).filter((id) => id.length > 0);
         return {
           recipients,
@@ -261,14 +270,22 @@ export class AgentTools implements AgentToolsProtocol {
     kind: "reply" | "notice",
     options?: SendMessageOptions,
   ): Promise<ToolOperationResult> {
+    const everyone = usesEveryone(options?.everyone, mentions);
+    if (everyone && (typeof content !== "string" || content.trim().length === 0)) {
+      throw new ValidationError("content is required");
+    }
     // Only a reply carries options: a notice posts unkeyed.
     if (options !== undefined && carriesOperationIdOption(options)) {
-      return this.postKeyedSend(content, mentions, options.operationId);
+      return this.postKeyedSend(content, mentions, options.operationId, everyone);
+    }
+    if (options?.everyone === false && mentions.length === 0) {
+      throw new ValidationError("Mention at least one participant, or set everyone.");
     }
     const messageId = kind === "reply" && this.publication ? this.publicationInboundId() : undefined;
     // Resolved before the post: a failed participants lookup is no post attempt, so it never stands a reply unknown.
-    const resolvedMentions = await this.resolveMentionsAgainstRoster(mentions);
+    const resolvedMentions = await this.resolveMessageMentions(mentions, everyone);
     const post = async (): Promise<ToolOperationResult> => {
+      if (everyone) this.assertEveryoneTurnActive();
       const delivery = currentDelivery();
       return this.rest.createChatMessage(
         this.roomId,
@@ -779,6 +796,25 @@ export class AgentTools implements AgentToolsProtocol {
     }
 
     return this.rest.archiveMemory(normalizedMemoryId, DEFAULT_REQUEST_OPTIONS);
+  }
+
+  private assertEveryoneTurnActive(): void {
+    const stopped = currentTurn()?.stopped;
+    const refusal = stopped && cutShort(stopped);
+    if (refusal) throw refusal;
+  }
+
+  private async resolveMessageMentions(mentions: MentionInput, everyone: boolean): Promise<MentionReference[]> {
+    if (!everyone) return this.resolveMentionsAgainstRoster(mentions);
+
+    this.assertEveryoneTurnActive();
+    const senderId = requireEveryoneSender(await this.authenticatedAgentId?.());
+    this.assertEveryoneTurnActive();
+    const participants = await this.rest.listChatParticipants(this.roomId, {
+      ...DEFAULT_REQUEST_OPTIONS,
+      requireComplete: true,
+    });
+    return resolveEveryoneMentions(participants, senderId).map(({ id, handle }) => ({ id, handle }));
   }
 
   // Band refuses a participant mentioned twice (422 `duplicate_mentions`), however each was named.
@@ -1320,6 +1356,9 @@ function validateToolArgs(toolName: string, args: Record<string, unknown>): Tool
 
   if (toolName === "band_send_message") {
     const mentions = args.mentions;
+    if (args.everyone != null && args.everyone !== false) {
+      errors.push("everyone: Addressing everyone is unavailable through this tool");
+    }
     if (Array.isArray(mentions) && mentions.length === 0) {
       errors.push("mentions: At least one mention is required");
     }
