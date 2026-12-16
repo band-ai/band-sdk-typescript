@@ -16,7 +16,7 @@ export function resolveEveryoneMentions(
   agentId: string | null | undefined,
 ): Array<MentionReference & { name: string }> {
   const senderId = requireEveryoneSender(agentId);
-  if (!Array.isArray(participants as unknown)) throw new ValidationError(UNVERIFIED_PARTICIPANTS);
+  if (!Array.isArray(participants)) throw new ValidationError(UNVERIFIED_PARTICIPANTS);
 
   const seen = new Set<string>();
   const mentions: Array<MentionReference & { name: string }> = [];
