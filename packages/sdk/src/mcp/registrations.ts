@@ -1,5 +1,6 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 
+import { AUTHENTICATED_ROOM_SEND, validateSendToolAudience } from "../contracts/everyone";
 import type { AdapterToolsProtocol } from "../contracts/protocols";
 import { DeliveryUnknownError, isDeliveryUnknownOutput } from "../core/deliveryFailedError";
 import { UnsupportedFeatureError } from "../core/errors";
@@ -18,6 +19,7 @@ import {
   toolInputProperties,
   getToolDescription,
   ROOM_ID_ARG,
+  SEND_MESSAGE_TOOL_NAME,
 } from "../contracts/toolSchemas";
 import { buildZodShape } from "./zod";
 import { buildOriginResolver, currentAdmission, roomIdOf, type OriginResolver } from "./admission";
@@ -51,6 +53,7 @@ export interface McpToolInputSchema {
   type: "object";
   properties: Record<string, unknown>;
   required: string[];
+  anyOf?: ReadonlyArray<Record<string, unknown>>;
 }
 
 export interface McpToolResult {
@@ -173,11 +176,11 @@ export function declaresRoomId(properties: Record<string, unknown>): boolean {
 }
 
 /** `schema` with a required {@link ROOM_ID_ARG}, as every room-scoped call needs one. */
-function withRoomId({ properties, required }: McpToolInputSchema): McpToolInputSchema {
+function withRoomId(schema: McpToolInputSchema): McpToolInputSchema {
   return {
-    type: "object",
-    properties: { ...properties, [ROOM_ID_ARG]: ROOM_ID_PROPERTY },
-    required: [...required.filter((name) => name !== ROOM_ID_ARG), ROOM_ID_ARG],
+    ...schema,
+    properties: { ...schema.properties, [ROOM_ID_ARG]: ROOM_ID_PROPERTY },
+    required: [...schema.required.filter((name) => name !== ROOM_ID_ARG), ROOM_ID_ARG],
   };
 }
 
@@ -383,7 +386,12 @@ function toolSchemas(toolNames: Set<string>, operationIds: boolean): McpToolSche
       schemas.push({
         name: toolName,
         description: getToolDescription(toolName),
-        inputSchema: { type: "object", properties: { ...toolInputProperties(toolName, model.properties, operationIds) }, required: [...model.required] },
+        inputSchema: {
+          type: "object",
+          properties: { ...toolInputProperties(toolName, model.properties, operationIds) },
+          required: [...model.required],
+          ...("anyOf" in model ? { anyOf: model.anyOf } : {}),
+        },
       });
     }
   }
@@ -396,6 +404,12 @@ async function executeToolCall(
   args: Record<string, unknown>,
 ): Promise<McpToolResult> {
   try {
+    if (toolName === SEND_MESSAGE_TOOL_NAME && args.everyone != null) {
+      const everyone = validateSendToolAudience(args);
+      if (everyone && Reflect.get(tools, AUTHENTICATED_ROOM_SEND) !== true) {
+        return errorResult("Can't address everyone because this agent's own ID is unknown.");
+      }
+    }
     const result = await tools.executeToolCall(toolName, args);
     if (isToolExecutorError(result)) {
       // A classified delivery-unknown keeps its classification across the MCP

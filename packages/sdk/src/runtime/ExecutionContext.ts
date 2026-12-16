@@ -90,11 +90,11 @@ export class ExecutionContext {
       roomId: this.roomId,
       rest: this.link.rest,
       roster: this.roster,
-      authenticatedAgentId: async () => {
+      authenticatedAgentId: this.link.rest.getAgentMe && (async () => {
         const profile = await this.link.rest.getAgentMe?.();
         if (this.link.agentId === undefined || this.link.agentId === profile?.id) return profile?.id;
         return undefined;
-      },
+      }),
       capabilities: this.link.capabilities,
       logger: this.logger,
       publication: options.publication,
