@@ -40,6 +40,7 @@ export { RoomPresence } from "./rooms/RoomPresence";
 export { canonicalPlatformIdentity } from "./journal/identity";
 
 export { AgentTools } from "./tools/AgentTools";
+export { resolveEveryoneMentions } from "./everyone";
 export { ContactToolsImpl } from "./tools/ContactToolsImpl";
 
 // `AgentTools`'s `roster` option, `ExecutionContext.getRetryTracker()`, and

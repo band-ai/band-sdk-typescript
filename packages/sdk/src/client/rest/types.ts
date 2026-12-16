@@ -145,10 +145,15 @@ export interface ChatRoomRestApi {
   getChat?(_chatId: string, _options?: RestRequestOptions): Promise<ChatRoom>;
 }
 
+export interface ParticipantListOptions extends RestRequestOptions {
+  /** Require the full roster without dropping malformed rows. */
+  requireComplete?: boolean;
+}
+
 export interface ParticipantRestApi {
   listChatParticipants(
     chatId: string,
-    options?: RestRequestOptions,
+    options?: ParticipantListOptions,
   ): Promise<ChatParticipant[]>;
   addChatParticipant(
     chatId: string,

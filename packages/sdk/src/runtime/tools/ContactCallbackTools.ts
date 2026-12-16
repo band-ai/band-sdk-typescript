@@ -1,3 +1,4 @@
+import { usesEveryone } from "../../contracts/everyone";
 import { asErrorMessage } from "../../core/coercion";
 import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
 import type {
@@ -97,6 +98,9 @@ export class ContactCallbackTools implements AdapterToolsProtocol {
     mentions?: MentionInput,
     options?: SendMessageOptions,
   ): Promise<ToolOperationResult> {
+    if (usesEveryone(options?.everyone, mentions)) {
+      throw new UnsupportedFeatureError("Addressing everyone is unavailable for contact callbacks");
+    }
     // A keyed send names a durable operation the contact-callback context
     // cannot stand: it holds no turn journal, so nothing could reserve,
     // settle, or replay it. It is refused before any room, endpoint, or
