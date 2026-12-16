@@ -1,6 +1,6 @@
 import type { McpToolRegistration } from "@band-ai/sdk/mcp";
 import { getRecentMessages, type ChatParticipant, type PlatformChatMessage } from "@band-ai/sdk/rest";
-import { AgentTools, replaceUuidMentions } from "@band-ai/sdk/runtime";
+import { AgentTools, replaceUuidMentions, resolveEveryoneMentions } from "@band-ai/sdk/runtime";
 
 import { handleOf, listCandidates, resolveAll, type Candidate } from "./names";
 import { ALWAYS_LOAD_META, requiredString, stringList, TOOL, toolResult, type ToolContext } from "./tools";
@@ -55,8 +55,10 @@ export function replyTool(context: ToolContext): McpToolRegistration {
       },
       required: ["message_id", "content"],
     },
+    preserveUnknownArguments: true,
     _meta: ALWAYS_LOAD_META,
     execute: (args) => toolResult(TOOL.reply, context, async () => {
+      if (Object.hasOwn(args, "everyone")) throw new Error("everyone is only available on send.");
       const messageId = requiredString(args, "message_id");
       const message = context.memory.recall(messageId);
       if (!message) {
@@ -81,27 +83,45 @@ export function sendTool(context: ToolContext): McpToolRegistration {
     name: TOOL.send,
     description:
       `Posts on Band as ${context.self.handle}. Starts a conversation in a room by room_id, as in a room ${TOOL.openRoom} gave you; ` +
-      `to answer a Band message, use ${TOOL.reply} instead. Mention at least one participant you address, by a word or two of their handle or name, never yourself. ` +
+      `to answer a Band message, use ${TOOL.reply} instead. Mention participants by handle or name, or set everyone to true to address all other room members. ` +
       `Their answer arrives later as a <channel> message.`,
     inputSchema: {
       type: "object",
       properties: {
         room_id: { type: "string", description: "The room to post in." },
         content: { type: "string", description: "The message." },
-        mentions: { type: "array", items: { type: "string" }, description: "At least one participant to mention, by handle or name." },
+        mentions: { type: ["array", "null"], items: { type: "string" }, description: "At least one participant by handle or name unless everyone is true." },
+        everyone: {
+          type: ["boolean", "null"],
+          description: "Address every other member of the room, people and agents. Recipients are fixed when you send. Do not combine with mentions.",
+        },
       },
-      required: ["room_id", "content", "mentions"],
+      required: ["room_id", "content"],
     },
     _meta: ALWAYS_LOAD_META,
     execute: (args) => toolResult(TOOL.send, context, async () => {
       const roomId = requiredString(args, "room_id");
       const content = requiredString(args, "content");
-      const others = await othersInRoom(context, roomId);
-      const entries = stringList(args.mentions);
-      if (entries.length === 0) {
-        throw new Error(`Say whom to mention; nothing was posted. ${ROOM_PARTICIPANTS}:\n${listCandidates(others)}`);
+      const flag = args.everyone;
+      if (flag != null && typeof flag !== "boolean") throw new Error("everyone must be a Boolean.");
+      const mentions = args.mentions ?? [];
+      if (!Array.isArray(mentions) || !mentions.every((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)) {
+        throw new Error("mentions must be a list of participant handles or names.");
       }
-      return post(context, roomId, content, resolveAll(entries, others, ROOM_PARTICIPANTS));
+
+      if (flag === true) {
+        if (mentions.length !== 0) throw new Error("Give mentions or everyone, not both.");
+        const { link, self } = context;
+        if (self.id !== link.agentId || self.id.trim() === "" || self.id === "unknown-agent") {
+          throw new Error("Can't address everyone because this agent's own ID is unknown.");
+        }
+        const participants = await link.rest.listChatParticipants(roomId, { requireComplete: true });
+        return post(context, roomId, content, resolveEveryoneMentions(participants, self.id));
+      }
+
+      if (mentions.length === 0) throw new Error("Say whom to mention, or set everyone. Nothing was posted.");
+      const others = await othersInRoom(context, roomId);
+      return post(context, roomId, content, resolveAll(mentions, others, ROOM_PARTICIPANTS));
     }),
   };
 }
@@ -152,7 +172,12 @@ async function othersInRoom({ link, self }: ToolContext, roomId: string): Promis
   return (await link.rest.listChatParticipants(roomId)).filter(({ id }) => id !== self.id);
 }
 
-async function post(context: ToolContext, roomId: string, content: string, mentions: readonly Candidate[]): Promise<string> {
+async function post(
+  context: ToolContext,
+  roomId: string,
+  content: string,
+  mentions: readonly Pick<Candidate, "id" | "handle" | "name">[],
+): Promise<string> {
   const { link, logger, self, working } = context;
   // Object-form mentions are already resolved, so the SDK posts them as they are, once each.
   await new AgentTools({ roomId, rest: link.rest, logger }).sendMessage(content, mentions.map(({ id, handle }) => ({ id, handle: handle ?? undefined })));

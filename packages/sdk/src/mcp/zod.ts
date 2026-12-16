@@ -29,6 +29,9 @@ function typedValidator(
   schema: Record<string, unknown>,
 ): ZodType {
   const type = schema.type;
+  if (Array.isArray(type) && type.length === 2 && typeof type[0] === "string" && type[1] === "null") {
+    return typedValidator(z, { ...schema, type: type[0] }).nullable();
+  }
 
   if (type === "string") {
     if (Array.isArray(schema.enum) && schema.enum.every((v) => typeof v === "string")) {
