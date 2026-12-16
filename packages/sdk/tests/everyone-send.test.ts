@@ -10,8 +10,10 @@ import { resolveEveryoneMentions } from "../src/runtime";
 import { deliveringMessages } from "../src/runtime/messageDelivery";
 import { OperationConflictError, OperationUnsupportedError, operationFingerprint } from "../src/runtime/journal/operations";
 import type { PublicationEngine } from "../src/runtime/journal/publication";
+import { AgentTools } from "../src/runtime/tools/AgentTools";
 import { ContactCallbackTools } from "../src/runtime/tools/ContactCallbackTools";
 import { ExecutionContext } from "../src/runtime/ExecutionContext";
+import { buildFakeRestAdapter } from "./support/fakeRestAdapter";
 import { FakeRestApi, tmpRoot } from "./testUtils";
 import { engineFor, generationIn, openRoom } from "./turnJournalSupport";
 import cases from "./fixtures/plan-0194/recipient-cases.json";
@@ -112,6 +114,22 @@ describe(`recipient cases v${cases.version}`, () => {
       }
     });
   }
+
+  it.each([
+    { complete: false },
+    { metadata: { complete: false } },
+  ])("rejects a generated client response explicitly marked incomplete: %j", async (completeness) => {
+    const { rest, calls } = buildFakeRestAdapter([{
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: { data: [SELF, PEER], ...completeness },
+    }]);
+    const tools = new AgentTools({ roomId: ROOM, rest, authenticatedAgentId: async () => SELF.id });
+    await expect(tools.sendMessage("hello", [], { everyone: true })).rejects.toThrow(errors.unverified);
+    expect(calls.map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ["GET", `/api/v1/agent/chats/${ROOM}/participants`],
+    ]);
+  });
 
   it("keeps ordinary list compatibility while refusing a roster with filtered rows for Everyone", async () => {
     const fern = new FernRestAdapter({

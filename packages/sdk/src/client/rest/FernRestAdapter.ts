@@ -256,6 +256,8 @@ function normalizeChatParticipantsResponse(response: unknown, requireComplete?: 
   if (requireComplete) {
     const meta = extractEnvelopeMetadata(response);
     if (!Array.isArray(payload) || !payload.every(isChatParticipant)
+      || asMetadataMap(response)?.complete === false
+      || meta?.complete === false
       || (meta?.has_more != null && meta.has_more !== false)
       || meta?.next_cursor != null
       || (meta?.page != null && meta.page !== 1)
