@@ -54,7 +54,7 @@ describe("typed Everyone sends", () => {
     const roster: ChatParticipant[] = [SELF, PEER, ...Array.from({ length: 28 }, (_, index) => ({
       ...PEER, name: "Same display name", handle: undefined, id: `peer-${index + 2}`,
     }))];
-    const mentions = roster.slice(1).map(({ id, handle }) => ({ id, handle }));
+    const mentions = roster.slice(1).map(({ id, handle }) => ({ id, handle: handle ?? undefined }));
     const { tools, read, post } = room(roster);
     const explicit = await tools.sendMessage("hello", mentions);
     const everyone = await tools.sendMessage("hello", [], { everyone: true });
