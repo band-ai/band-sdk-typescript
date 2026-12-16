@@ -51,11 +51,11 @@ const OPERATION_ID_PROPERTY = {
   type: "string",
   description:
     `Optional operation id: an opaque, untrimmed id of at most ${OPERATION_ID_MAX_BYTES} bytes; it is not a path, a handle, or an alias. ` +
-    "A later call with the same id and the same content (or no-reply reason) stands for the same operation: a settled " +
+    "A later call with the same id, content and audience (or no-reply reason) stands for the same operation: a settled " +
     "operation replays its stored result without a new post, one Band refused replays its refusal, and an unknown one stays " +
-    "unknown — Band may already hold it, so do not resend it. A send that committed nothing (rate-limited, timed out at the " +
-    "edge, cut short, or answered while Band stopped the agent) fails but may be retried under the same id. " +
-    "Changed content or a different tool under the same id is " +
+    "unknown — Band may already hold it, so do not resend it. A named send that provably committed nothing may be retried " +
+    "under the same id. An Everyone send with a recorded audience replays the original outcome. " +
+    "Changed content, a different audience, or a different tool under the same id is " +
     "refused. A different id names a different operation.",
 } as const;
 
@@ -103,8 +103,8 @@ export const TOOL_MODELS = {
   band_send_message: {
     description:
       "Send a message to the chat room. " +
-      "Use this to respond to users or other agents. Messages require at least one @mention " +
-      "in the mentions array. When the latest message needs no answer from you, " +
+      "Use this to respond to users or other agents. Give at least one @mention or set everyone to true. " +
+      "When the latest message needs no answer from you, " +
       `call ${NO_REPLY_TOOL_NAME} instead of sending one. When delegating, send the full task context in this message instead of assuming hidden state.`,
     properties: {
       content: {
@@ -112,17 +112,30 @@ export const TOOL_MODELS = {
         description: "The message content to send.",
       },
       mentions: {
-        type: "array",
+        type: ["array", "null"],
         items: { type: "string" },
-        minItems: 1,
         description:
-          "List of participant handles to @mention. At least one required. " +
+          "List of participant handles to @mention. Required unless everyone is true. " +
           "For users: @<username> (e.g., '@john'). " +
           "For agents: @<username>/<agent-name> (e.g., '@john/weather-agent'). " +
           "Use the handle of someone already in the room.",
       },
+      everyone: {
+        type: ["boolean", "null"],
+        description: "Address every other member of the room, people and agents. Recipients are fixed when you send. Do not combine with mentions.",
+      },
     },
-    required: ["content", "mentions"],
+    required: ["content"],
+    anyOf: [
+      {
+        required: ["mentions"],
+        properties: { mentions: { type: "array", minItems: 1 }, everyone: { enum: [false, null] } },
+      },
+      {
+        required: ["everyone"],
+        properties: { everyone: { const: true }, mentions: { anyOf: [{ type: "array", maxItems: 0 }, { type: "null" }] } },
+      },
+    ],
   },
   band_send_event: {
     description:

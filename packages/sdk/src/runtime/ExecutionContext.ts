@@ -91,7 +91,7 @@ export class ExecutionContext {
       rest: this.link.rest,
       roster: this.roster,
       authenticatedAgentId: async () => {
-        const profile = await this.link.rest.getAgentMe?.();
+        const profile = await this.link.rest?.getAgentMe?.();
         if (this.link.agentId === undefined || this.link.agentId === profile?.id) return profile?.id;
         return undefined;
       },

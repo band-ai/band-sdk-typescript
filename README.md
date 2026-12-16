@@ -620,6 +620,11 @@ A later joiner can receive a new submission with a new operation ID.
 Without a key, a later call expands the current roster. Notices and contact
 callbacks keep their existing audiences.
 
+The SDK's `band_send_message` tool and its MCP bridges accept the same choice
+as `everyone: true`, with `mentions` omitted or empty. When the bridge
+advertises keyed operations, pass `operation_id` to replay the original
+audience and outcome. Everyone requires authenticated room tools.
+
 ### Keyed operations (`operation_id`)
 
 A caller that passes `operation_id` (a string) to `band_send_message` or

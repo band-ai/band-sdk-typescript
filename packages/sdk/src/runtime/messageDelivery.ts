@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { MessageDelivery } from "../client/rest/messageDelivery";
-import { usesEveryone } from "../contracts/everyone";
+import { usesEveryone, validateSendToolAudience } from "../contracts/everyone";
 import type { MentionInput } from "../contracts/dtos";
 import {
   createToolExecutorError,
@@ -159,8 +159,15 @@ function coalesceSendMessage(
   return {
     executeToolCall: (toolName, args) => {
       if (toolName !== SEND_MESSAGE_TOOL_NAME || carriesOperationIdArg(args)) return execute(toolName, args);
+      let everyone: boolean;
+      try {
+        everyone = validateSendToolAudience(args);
+      } catch {
+        // Preserve the executor's existing validation result and do not coalesce rejected arguments.
+        return execute(toolName, args);
+      }
       // A joined send-door call rejects; model/MCP callers read a result.
-      return admit(args.content, args.mentions, false, () => execute(toolName, args), "tool").catch(
+      return admit(args.content, args.mentions, everyone, () => execute(toolName, args), "tool").catch(
         (error: unknown) => toolErrorResult(toolName, error),
       );
     },

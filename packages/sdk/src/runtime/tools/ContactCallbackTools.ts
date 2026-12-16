@@ -1,4 +1,4 @@
-import { usesEveryone } from "../../contracts/everyone";
+import { usesEveryone, validateSendToolAudience } from "../../contracts/everyone";
 import { asErrorMessage } from "../../core/coercion";
 import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
 import type {
@@ -304,6 +304,10 @@ export class ContactCallbackTools implements AdapterToolsProtocol {
       case "band_send_message":
         // No turn journal stands behind a contact callback: a keyed call earns no post.
         if (carriesOperationIdArg(toolArgs)) throw new OperationUnsupportedError("no-journal");
+        if (toolArgs.everyone != null) {
+          const everyone = validateSendToolAudience(toolArgs);
+          return this.sendMessage(String(toolArgs.content), toolArgs.mentions as MentionInput | undefined, { everyone });
+        }
         return this.sendMessage(
           String(toolArgs.content ?? ""),
           toolArgs.mentions as MentionInput | undefined,

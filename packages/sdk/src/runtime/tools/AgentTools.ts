@@ -1,7 +1,7 @@
 import { UnsupportedFeatureError, ValidationError } from "../../core/errors";
 import { currentDelivery, toolErrorResult } from "../messageDelivery";
 import { currentTurn } from "../../core/turnScope";
-import { usesEveryone } from "../../contracts/everyone";
+import { AUTHENTICATED_ROOM_SEND, usesEveryone, validateSendToolAudience } from "../../contracts/everyone";
 import { requireEveryoneSender, resolveEveryoneMentions } from "../everyone";
 import { cutShort } from "../turnRevocation";
 import { SCOPED_TOOL_EXECUTOR, withToolActivity } from "../workingState";
@@ -187,6 +187,10 @@ export class AgentTools implements AgentToolsProtocol {
     };
     this.toolHandlers = this.buildToolHandlers();
     this.adapterTools = this.buildAdapterTools();
+  }
+
+  public get [AUTHENTICATED_ROOM_SEND](): boolean {
+    return this.authenticatedAgentId !== undefined;
   }
 
   public getAdapterTools(): AdapterToolsProtocol {
@@ -568,16 +572,17 @@ export class AgentTools implements AgentToolsProtocol {
     const tools = Object.entries(TOOL_MODELS)
       .filter(([name]) => this.isToolExposed(name, includeMemory))
       .map(([name, model]) => {
-        const properties = toolInputProperties(name, model.properties, operationIds);
+        const schema = {
+          type: "object",
+          properties: toolInputProperties(name, model.properties, operationIds),
+          required: model.required,
+          ...("anyOf" in model ? { anyOf: model.anyOf } : {}),
+        };
         if (format === "anthropic") {
           return {
             name,
             description: getToolDescription(name),
-            input_schema: {
-              type: "object",
-              properties,
-              required: model.required,
-            },
+            input_schema: schema,
           };
         }
 
@@ -586,11 +591,7 @@ export class AgentTools implements AgentToolsProtocol {
           function: {
             name,
             description: getToolDescription(name),
-            parameters: {
-              type: "object",
-              properties,
-              required: model.required,
-            },
+            parameters: schema,
           },
         };
       });
@@ -922,6 +923,7 @@ export class AgentTools implements AgentToolsProtocol {
     }
 
     return Object.freeze({ ...tools,
+      [AUTHENTICATED_ROOM_SEND]: this[AUTHENTICATED_ROOM_SEND],
       [SCOPED_TOOL_EXECUTOR]: (scope: AdapterToolsProtocol, name: string, args: MetadataMap) => this.executeScopedToolCall(scope, name, args),
     }) as AdapterToolsProtocol;
   }
@@ -951,11 +953,12 @@ export class AgentTools implements AgentToolsProtocol {
       band_send_message: async (arguments_) => {
         const content = String(arguments_.content ?? "");
         const mentions = this.normalizeMentionInput(arguments_.mentions);
+        const everyone = arguments_.everyone === true;
         // An id of any value type rides the keyed path and is validated
         // there: a dropped non-string id would fall to the legacy post.
         return carriesOperationIdArg(arguments_)
-          ? this.postKeyedSend(content, mentions, arguments_[OPERATION_ID_ARG])
-          : this.sendMessage(content, mentions);
+          ? this.postKeyedSend(content, mentions, arguments_[OPERATION_ID_ARG], everyone)
+          : this.sendMessage(content, mentions, everyone ? { everyone } : undefined);
       },
       band_send_event: async (arguments_) =>
         this.sendEvent(
@@ -1348,19 +1351,18 @@ function validateToolArgs(toolName: string, args: Record<string, unknown>): Tool
     return null;
   }
 
-  for (const field of model.required) {
-    if (args[field] === undefined || args[field] === null) {
-      errors.push(`${field}: Field required`);
-    }
-  }
-
   if (toolName === "band_send_message") {
-    const mentions = args.mentions;
-    if (args.everyone != null && args.everyone !== false) {
-      errors.push("everyone: Addressing everyone is unavailable through this tool");
+    try {
+      validateSendToolAudience(args);
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      errors.push(error.message);
     }
-    if (Array.isArray(mentions) && mentions.length === 0) {
-      errors.push("mentions: At least one mention is required");
+  } else {
+    for (const field of model.required) {
+      if (args[field] === undefined || args[field] === null) {
+        errors.push(`${field}: Field required`);
+      }
     }
   }
 
