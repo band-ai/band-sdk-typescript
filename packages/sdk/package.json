@@ -99,7 +99,7 @@
     "@band-ai/band-sdk-core": "7.0.1",
     "@band-ai/rest-client": "0.0.167",
     "js-yaml": "^5.5.0",
-    "phoenix": "1.8.16",
+    "phoenix": "1.8.19",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
