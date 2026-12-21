@@ -39,7 +39,7 @@
     "@band-ai/sdk": "workspace:*",
     "@types/node": "^26.6.6",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.14.0",
     "openclaw": "2026.9.4",
     "tsup": "^8.5.1",
