@@ -15,5 +15,5 @@ export function buildFakeRestAdapter(
     baseUrl: "http://fake-band.test",
     fetch,
   }) as unknown as FernBandClientLike;
-  return { rest: new FernRestAdapter(client, options), calls };
+  return { rest: new FernRestAdapter(client, { onceClientFactory: () => client, ...options }), calls };
 }

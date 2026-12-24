@@ -150,10 +150,32 @@ describe("outbound message delivery", () => {
       fetch,
     });
     const rest = new FernRestAdapter(client as unknown as FernBandClientLike);
+    const keyed = new FernRestAdapter(client as unknown as FernBandClientLike, {
+      onceClientFactory: () => client as unknown as FernBandClientLike,
+    });
 
     await rest.createChatMessage(ROOM, MESSAGE);
-    await rest.createChatMessage(ROOM, MESSAGE, { idempotencyKey: KEY });
+    await keyed.createChatMessage(ROOM, MESSAGE, { idempotencyKey: KEY });
     expect(calls.map(({ headers }) => headers["idempotency-key"])).toEqual([undefined, KEY]);
+  });
+
+  it("refuses a keyed send on an injected client before dispatch and preserves injected reads", async () => {
+    const { fetch, calls } = createFakeFetchServer([
+      { status: 200, body: { data: { id: "agent-1", name: "Agent" } } },
+    ]);
+    const client = new BandClient({ apiKey: "test-key", baseUrl: "http://fake-band.test", fetch });
+    const rest = new FernRestAdapter(client as unknown as FernBandClientLike);
+
+    await expect(rest.createChatMessage(ROOM, MESSAGE, { idempotencyKey: KEY })).rejects.toMatchObject({
+      name: "UnsupportedFeatureError",
+    });
+    await expect(rest.createChatMessage(ROOM, MESSAGE, { idempotencyKey: KEY, priorUnknown: true })).rejects.toMatchObject({
+      kind: "delivery_unknown", idempotencyKey: KEY,
+    });
+    expect(calls).toHaveLength(0);
+
+    await expect(rest.getAgentMe()).resolves.toMatchObject({ id: "agent-1" });
+    expect(calls.map(({ method }) => method)).toEqual(["GET"]);
   });
 
   it.each([{ data: { success: true } }, { success: true }])("treats a refusal with a contradictory success claim as unknown", async (body) => {

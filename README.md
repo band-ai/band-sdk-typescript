@@ -611,6 +611,8 @@ The SDK makes one HTTP attempt per text-message call through `sendMessage`, `ban
 
 For a deliberate fresh send, pass a canonical UUIDv4 as `idempotencyKey` to `sendMessage` or `createChatMessage`. The SDK sends one `Idempotency-Key` header. On a valid acknowledgement with matching response headers, `result.idempotency` contains the key and the server's `replayed` flag. An older server can acknowledge the send without returning a keyed receipt. Persist the account, room, payload and key before dispatch if the application resumes work across processes. Pass `priorUnknown: true` when reporting a recovered unresolved intent through these methods. This returns the unknown outcome without another POST. Assign a fresh key to each intended new message, including messages with identical text. Set the Fern REST adapter option `messageScope: "me"` for user-authenticated sends.
 
+An injected `FernRestAdapter` requires a `onceClientFactory` to send an idempotency key. Supply a client whose fetch refuses redirects. `BandLink` configures this client by default.
+
 ### Keyed operations (`operation_id`)
 
 A caller that passes `operation_id` (a string) to `band_send_message` or

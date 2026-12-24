@@ -515,7 +515,10 @@ export class FernRestAdapter implements RestApi {
     message: ChatMessageInput,
     options: MessagePostOptions = {},
   ): Promise<ToolOperationResult> {
-    const client = this.onceClientFactory ? this.singleAttemptClient() : this.client;
+    assertFreshSend(options.priorUnknown, options.idempotencyKey);
+    const client = this.onceClientFactory || options.idempotencyKey !== undefined
+      ? this.singleAttemptClient()
+      : this.client;
     const result = await this.postChatMessage(client, chatId, message, options);
     if (typeof result.id === "string") options.delivery?.attributed.add(result.id);
     return result;
@@ -531,6 +534,7 @@ export class FernRestAdapter implements RestApi {
     message: ChatMessageInput,
     options: MessagePostOptions = {},
   ): Promise<ToolOperationResult> {
+    assertFreshSend(options.priorUnknown, options.idempotencyKey);
     return this.postChatMessage(this.singleAttemptClient(), chatId, message, options);
   }
 
@@ -547,8 +551,7 @@ export class FernRestAdapter implements RestApi {
     message: ChatMessageInput,
     options: MessagePostOptions,
   ): Promise<ToolOperationResult> {
-    const { delivery, idempotencyKey, priorUnknown, ...requestOptions } = options;
-    assertFreshSend(priorUnknown, idempotencyKey);
+    const { delivery, idempotencyKey, priorUnknown: _priorUnknown, ...requestOptions } = options;
     const headers = requestOptions.headers ?? {};
     if (Object.keys(headers).some((name) => name.toLowerCase() === IDEMPOTENCY_KEY.toLowerCase())) {
       throw new ValidationError("Pass Idempotency-Key through idempotencyKey");
