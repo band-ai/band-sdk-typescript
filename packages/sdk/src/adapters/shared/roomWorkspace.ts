@@ -59,6 +59,11 @@ export class RoomWorkspaces {
   }
 }
 
+/** The absolute folder the default layout keeps room workspaces in. */
+export function defaultWorkspaceRoot(cwd?: string): string {
+  return path.resolve(cwd ?? process.cwd(), DEFAULT_WORKSPACE_DIRECTORY);
+}
+
 function workspaceResolver({ cwd, workspaceForRoom }: RoomWorkspaceOptions): WorkspaceForRoom {
   if (workspaceForRoom) {
     if (cwd !== undefined) {
@@ -66,7 +71,7 @@ function workspaceResolver({ cwd, workspaceForRoom }: RoomWorkspaceOptions): Wor
     }
     return workspaceForRoom;
   }
-  const root = path.resolve(cwd ?? process.cwd(), DEFAULT_WORKSPACE_DIRECTORY);
+  const root = defaultWorkspaceRoot(cwd);
   return (roomId) => {
     const workspace = path.resolve(root, roomId);
     if (!isStrictlyInside(root, workspace)) {

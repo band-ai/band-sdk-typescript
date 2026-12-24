@@ -823,6 +823,29 @@ describe("Cursor in a Band room", () => {
     expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(roomWorkspacePath(root, DEFAULT_CURSOR_ROOM)))]);
   });
 
+  it("leaves a room folder linked to another directory untrusted", async () => {
+    const root = await realpath(tmpRoot());
+    const repository = join(root, "repository");
+    const roomFolder = roomWorkspacePath(root, DEFAULT_CURSOR_ROOM);
+    await mkdir(dirname(roomFolder), { recursive: true });
+    await mkdir(repository);
+    await symlink(repository, roomFolder);
+    await using session = await cursorRoom({ cwd: root });
+
+    expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(repository))]);
+  });
+
+  it("trusts the room's folder under a cwd that is itself reached through a link", async () => {
+    const root = tmpRoot();
+    await mkdir(join(root, "real"));
+    await symlink(join(root, "real"), join(root, "link"));
+    await using session = await cursorRoom({ cwd: join(root, "link") });
+    const { room, agent } = session;
+    agent.nextTurn(async (turn) => turn.say("Notes updated"));
+
+    expect(await room.outcome(await room.say(OWNER, "Please update the notes"))).toBe("processed");
+  });
+
   describe("in a folder the operator named", () => {
     const named = (root: string) => ({ cwd: undefined, workspaceForRoom: (roomId: string) => join(root, roomId) });
 
@@ -831,18 +854,6 @@ describe("Cursor in a Band room", () => {
       await using session = await cursorRoom(named(root));
 
       expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(join(root, DEFAULT_CURSOR_ROOM)))]);
-    });
-
-    it("leaves a room folder linked to another directory untrusted", async () => {
-      const root = await realpath(tmpRoot());
-      const repository = join(root, "repository");
-      const roomFolder = roomWorkspacePath(root, DEFAULT_CURSOR_ROOM);
-      await mkdir(dirname(roomFolder), { recursive: true });
-      await mkdir(repository);
-      await symlink(repository, roomFolder);
-      await using session = await cursorRoom({ cwd: root });
-
-      expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(repository))]);
     });
 
     it("runs the turn once the operator's command trusts the folder", async () => {

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { ACPClientAdapter } from "../acp";
 import { assertPermissionTimeoutMs } from "../acp/ACPRoomAgent";
-import { DEFAULT_WORKSPACE_DIRECTORY } from "../shared/roomWorkspace";
+import { defaultWorkspaceRoot } from "../shared/roomWorkspace";
 import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
 
 /**
@@ -13,8 +13,8 @@ import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAN
 export class CursorACPAdapter extends ACPClientAdapter {
   protected readonly provider = "cursor-acp";
   private readonly settings: CursorDecisionSettings;
-  /** The `cwd` of the default layout, or `null` when the operator chose the command or the folders. */
-  private readonly defaultLayoutCwd: string | null;
+  /** Where the default layout keeps room folders, or `null` when the operator chose the command or the folders. */
+  private readonly ownWorkspaceRoot: string | null;
 
   public constructor(options: CursorACPAdapterOptions = {}) {
     validateOptions(options);
@@ -28,7 +28,7 @@ export class CursorACPAdapter extends ACPClientAdapter {
       authMethod: hasCredential(env) ? null : CURSOR_LOGIN,
     });
     this.settings = options;
-    this.defaultLayoutCwd = options.command || options.workspaceForRoom ? null : (options.cwd ?? process.cwd());
+    this.ownWorkspaceRoot = options.command || options.workspaceForRoom ? null : defaultWorkspaceRoot(options.cwd);
   }
 
   protected override createRoom(roomId: string, workspace: string): CursorRoomAgent {
@@ -43,8 +43,10 @@ export class CursorACPAdapter extends ACPClientAdapter {
    * Cursor configuration, so trusting it is their call.
    */
   private isOwnWorkspace(roomId: string, workspace: string): boolean {
-    if (this.defaultLayoutCwd === null) return false;
-    return workspace === path.join(realpathSync(this.defaultLayoutCwd), DEFAULT_WORKSPACE_DIRECTORY, roomId);
+    if (this.ownWorkspaceRoot === null) return false;
+    // `workspace` is a real path, so only a link inside the layout makes the two differ.
+    const { dir: cwd, base: directory } = path.parse(this.ownWorkspaceRoot);
+    return workspace === path.join(realpathSync(cwd), directory, roomId);
   }
 }
 
