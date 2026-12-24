@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { BandClient } from "@band-ai/rest-client";
+import { z } from "zod";
 
 import { ActivityCapability, FernRestAdapter } from "../../../src/rest";
 import type { Logger } from "../../../src/core/logger";
@@ -117,6 +118,22 @@ export async function deleteRoomsBulk(restUrl: string, apiKey: string, roomIds: 
   }
   const body = await response.json();
   console.log(`liveHarness Room bulk-delete job accepted: ${body?.data?.id} (status=${body?.data?.status})`);
+}
+
+const MY_ORGANIZATION = z.object({ data: z.object({ id: z.string() }).nullable() });
+
+/**
+ * The organization the key's user belongs to, or `null` for none, via the raw
+ * `/me/organization` endpoint: `@band-ai/rest-client` has no generated method
+ * for it yet. Every agent the user owns inherits it.
+ */
+export async function fetchMyOrganization(restUrl: string, apiKey: string): Promise<z.infer<typeof MY_ORGANIZATION>["data"]> {
+  const response = await fetch(new URL("api/v1/me/organization", restUrl), { headers: { "X-API-Key": apiKey } });
+  if (!response.ok) {
+    throw new Error(`read my organization failed: ${response.status} ${await response.text()}`);
+  }
+  const body: unknown = await response.json();
+  return MY_ORGANIZATION.parse(body).data;
 }
 
 /**

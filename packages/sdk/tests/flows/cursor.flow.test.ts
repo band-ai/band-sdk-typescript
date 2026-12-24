@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CursorACPAdapter, type CursorACPAdapterOptions } from "../../src/adapters/cursor-acp";
 import { createDeferred } from "../../src/core/deferred";
-import { DEFAULT_CURSOR_DECISION_TIMEOUT_MS } from "../../src/adapters/cursor-acp/CursorRoomAgent";
+import { DEFAULT_CURSOR_ACP_COMMAND, DEFAULT_CURSOR_DECISION_TIMEOUT_MS } from "../../src/adapters/cursor-acp/CursorRoomAgent";
 import { CURSOR_COMMAND, CURSOR_DECISION_MESSAGES as SAYS } from "../../src/adapters/cursor-acp/messages";
 import { allowBandMcpTools, BAND_MCP_PERMISSION, CURSOR_PROJECT_CONFIG } from "../../src/adapters/cursor-acp/permissions";
 import { DEFAULT_WORKSPACE_DIRECTORY } from "../../src/adapters/shared/roomWorkspace";
@@ -18,10 +18,10 @@ import { sessionConfigSchema } from "../../src/runtime/types";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { ACP_SESSION_EVENT } from "../../src/converters/acp-client";
 import { BandPlatform, person, type BandRoom, type Outcome, type Posted } from "./support/bandPlatform";
-import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, type CursorTurn } from "./support/fakeCursorAgent";
+import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, TRUST_FLAG, untrustedWorkspace, type CursorTurn } from "./support/fakeCursorAgent";
 import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
 import { FAILURE_EVENT_TYPE } from "../../src/contracts/protocols";
-import { makeLoggerSpy, MISSING_REPLY, reportedFailures, tmpRoot, type ReportedFailure } from "../testUtils";
+import { makeLoggerSpy, MISSING_REPLY, reportedFailures, roomWorkspacePath, tmpRoot, type ReportedFailure } from "../testUtils";
 import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
 
 const OWNER = "owner";
@@ -813,6 +813,20 @@ describe("Cursor in a Band room", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  // The default command trusts the room's workspace, which every other turn here relies on.
+  it("fails the turn with Cursor's refusal when a custom command leaves the room's workspace untrusted", async () => {
+    const root = tmpRoot();
+    const untrusting = DEFAULT_CURSOR_ACP_COMMAND.filter((word) => word !== TRUST_FLAG);
+    await using session = await cursorRoom({ cwd: root, command: untrusting });
+    const { room } = session;
+
+    const message = await room.say(OWNER, "Please update the notes");
+
+    expect(await room.outcome(message)).toBe("failed");
+    const refusal = untrustedWorkspace(roomWorkspacePath(root, DEFAULT_CURSOR_ROOM));
+    expect(reportedFailures(room.events(FAILURE_EVENT_TYPE)).map((failure) => failure.content)).toEqual([expect.stringContaining(refusal)]);
   });
 });
 

@@ -11,7 +11,9 @@ import { z } from "zod";
 import type { ListMemoriesArgs, MemoryRecord, StoreMemoryArgs } from "../../../../src/contracts/dtos";
 import { MEMORY_LIST_SCOPE, MEMORY_SEGMENT, MEMORY_STORE_SCOPE, MEMORY_SYSTEM, MEMORY_TYPE } from "../../../../src/contracts/memory";
 import { MEMORY_TOOL_NAMES, type TOOL_MODELS } from "../../../../src/contracts/toolSchemas";
+import { fetchMyOrganization } from "../../../integration/support/liveHarness";
 import type { AgentIdentity } from "../../toolkit/agents";
+import { liveRun, releasedWithTest, warnTeardown } from "../../toolkit/liveRun";
 import { toolCalls, type ToolCallEvent } from "../../toolkit/observeMessages";
 import type { PerAdapterOptions } from "../../toolkit/perAdapter";
 import { CAPABILITY } from "../../toolkit/registry";
@@ -129,6 +131,27 @@ export async function storedMemories(agent: AgentIdentity, filter: ListMemoriesA
   return data;
 }
 
+/** The organization every agent of this run belongs to, through its owner, or `null` for none. */
+export async function ownerOrganization() {
+  const { env } = await liveRun();
+  return fetchMyOrganization(env.restUrl, env.userApiKey);
+}
+
+/** A memory `agent` stored, archived when its scope or its test ends: a shared scope must keep nothing of a run. */
+export async function storeUntilDone(agent: AgentIdentity, request: StoreMemoryArgs): Promise<MemoryRecord & AsyncDisposable> {
+  const memory = await agent.rest.storeMemory(request);
+  if (!memory.id) {
+    throw new Error("the platform stored a memory without an id");
+  }
+  const { id } = memory;
+  return releasedWithTest({
+    ...memory,
+    [Symbol.asyncDispose]: async () => {
+      await agent.rest.archiveMemory(id).catch(warnTeardown(`archive memory ${id}`));
+    },
+  });
+}
+
 /** A stored memory whose content carries `marker` and whose fields include `fields`. */
 export const memoryLike = (marker: string, fields: Partial<MemoryRecord> = {}) =>
   expect.objectContaining({ ...fields, content: expect.stringContaining(marker) });
@@ -138,10 +161,17 @@ const REJECTION_BODY = z.object({
   error: z.object({ code: z.string(), details: z.record(z.string(), z.unknown()).optional() }),
 });
 
-/** The `{ error: { code, details } }` body of a 422 the platform rejected a request with. */
-export function rejection(error: unknown): z.infer<typeof REJECTION_BODY> {
-  if (!(error instanceof Band.UnprocessableEntityError)) {
-    throw new Error(`expected the request to be rejected with a 422, but it ended in: ${String(error)}`);
+/** The `{ error: { code, details } }` body of the 422 the platform rejects `request` with. */
+export async function rejected(request: Promise<unknown>): Promise<z.infer<typeof REJECTION_BODY>> {
+  const outcome = await request.then(
+    (accepted) => ({ accepted }),
+    (error: unknown) => ({ error }),
+  );
+  if ("accepted" in outcome) {
+    throw new Error(`expected the request to be rejected with a 422, but the platform accepted it: ${JSON.stringify(outcome.accepted)}`);
   }
-  return REJECTION_BODY.parse(error.body);
+  if (!(outcome.error instanceof Band.UnprocessableEntityError)) {
+    throw new Error("expected the request to be rejected with a 422", { cause: outcome.error });
+  }
+  return REJECTION_BODY.parse(outcome.error.body);
 }
