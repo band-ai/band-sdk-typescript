@@ -9,31 +9,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { StoreMemoryArgs } from "../../../../src/contracts/dtos";
-import {
-  MEMORY_LIST_SCOPE,
-  MEMORY_SEGMENT,
-  MEMORY_STORE_SCOPE,
-  MEMORY_SYSTEM,
-  MEMORY_TYPE,
-  ORGANIZATION_SCOPE_REJECTED_CODE,
-} from "../../../../src/contracts/memory";
+import { MEMORY_LIST_SCOPE, MEMORY_SEGMENT, MEMORY_STORE_SCOPE, ORGANIZATION_SCOPE_REJECTED_CODE } from "../../../../src/contracts/memory";
 import { Agents } from "../../toolkit/agents";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
 import { uniqueMarker } from "../samples/markers";
-import { memoryLike, ORGANIZATION_ID_FIELD, ownerOrganization, rejected, storedMemories, storeUntilDone } from "../samples/memory";
+import { memoryLike, NOTE, ORGANIZATION_ID_FIELD, ownerOrganization, rejected, storedMemories, storeUntilDone } from "../samples/memory";
 
 const memory = (name: string) => scenarioId(CATEGORY.inspection, `memory.${name}`);
 
 /** A note for the whole organization, carrying `marker`. */
 function sharedNote(marker: string): StoreMemoryArgs {
-  return {
-    content: marker,
-    system: MEMORY_SYSTEM.long_term,
-    type: MEMORY_TYPE.semantic,
-    segment: MEMORY_SEGMENT.user,
-    scope: MEMORY_STORE_SCOPE.organization,
-    thought: "probing organization scope",
-  };
+  return { ...NOTE, content: marker, segment: MEMORY_SEGMENT.user, scope: MEMORY_STORE_SCOPE.organization, thought: "probing organization scope" };
 }
 
 describe(memory("organizationScopeOnList"), () => {

@@ -13,7 +13,10 @@ Run the basic example from `packages/sdk/`:
 pnpm exec tsx examples/cursor-acp/01_basic_agent.ts
 ```
 
-Each room runs in a directory the adapter creates, which nobody can trust by hand, so the default command is `agent acp --trust`. The flag trusts that workspace only; it is not `--force`, which allows commands. A custom `command` needs the flag too, or Cursor refuses the session with "Workspace Trust Required".
+By default each room runs in a directory the adapter creates, which nobody can trust by hand, so the default command is `agent acp --trust`. The flag trusts that workspace only; it is not `--force`, which allows commands. Without it Cursor refuses the session with "Workspace Trust Required", so two setups need a decision from you:
+
+- A custom `command` replaces the default whole, so add `--trust` to it.
+- With `workspaceForRoom` the adapter leaves the flag out, because those folders are yours and may carry their own Cursor configuration. Trust each folder by running `agent` in it once, or pass a `command` that includes `--trust`.
 
 Cursor questions, plans, and permissions require room approval by default. Use the `/cursor decisions` command to list pending requests, then answer, accept/reject, select, or deny with the token shown in the room. A decision nobody answers within `decisionTimeoutMs` is cancelled, and the requester is told it timed out.
 

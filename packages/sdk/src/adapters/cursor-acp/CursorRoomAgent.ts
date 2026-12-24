@@ -25,9 +25,10 @@ import { commandWords } from "../../runtime/formatters";
 import { CURSOR_COMMAND, CURSOR_DECISION_MESSAGES, CURSOR_VERB, DECISION_KIND, type DecisionKind } from "./messages";
 import { allowBandMcpTools } from "./permissions";
 
-// Cursor refuses a session in a workspace nobody trusted, and each room's workspace is one this
-// adapter creates. `--trust` trusts the workspace only; it is not `--force`, which allows commands.
-export const DEFAULT_CURSOR_ACP_COMMAND = ["agent", "acp", "--trust"] as const;
+export const DEFAULT_CURSOR_ACP_COMMAND = ["agent", "acp"] as const;
+// Cursor refuses a session in a workspace nobody trusted. This trusts the workspace only; it is
+// not `--force`, which allows commands.
+export const CURSOR_TRUST_WORKSPACE_FLAG = "--trust";
 export const DEFAULT_CURSOR_DECISION_TIMEOUT_MS = 300_000;
 export const DEFAULT_CURSOR_MAX_PENDING_DECISIONS = 10;
 

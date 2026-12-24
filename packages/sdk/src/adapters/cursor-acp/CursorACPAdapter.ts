@@ -1,6 +1,6 @@
 import { ACPClientAdapter } from "../acp";
 import { assertPermissionTimeoutMs } from "../acp/ACPRoomAgent";
-import { CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
+import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
 
 /**
  * Runs Cursor's ACP agent, one process per room. Approvals, questions and
@@ -16,7 +16,7 @@ export class CursorACPAdapter extends ACPClientAdapter {
     super({
       ...options,
       env,
-      command: options.command ?? [...DEFAULT_CURSOR_ACP_COMMAND],
+      command: options.command ?? defaultCommand(options),
       // A key or token already authenticates the CLI; ACP `cursor_login` is the interactive
       // login, which never answers on a headless runner (https://cursor.com/docs/cli/acp).
       authMethod: hasCredential(env) ? null : CURSOR_LOGIN,
@@ -36,6 +36,12 @@ const CREDENTIAL_ENV = ["CURSOR_API_KEY", "CURSOR_AUTH_TOKEN"] as const;
 function hasCredential(env: Record<string, string> | undefined): boolean {
   const effective = { ...process.env, ...env };
   return CREDENTIAL_ENV.some((name) => Boolean(effective[name]));
+}
+
+// The default layout's folders are this adapter's own, which nobody could trust by hand. A folder
+// `workspaceForRoom` names may hold someone's Cursor configuration, so trusting it is their call.
+function defaultCommand({ workspaceForRoom }: CursorACPAdapterOptions): string[] {
+  return workspaceForRoom ? [...DEFAULT_CURSOR_ACP_COMMAND] : [...DEFAULT_CURSOR_ACP_COMMAND, CURSOR_TRUST_WORKSPACE_FLAG];
 }
 
 function cursorEnv(options: CursorACPAdapterOptions): Record<string, string> | undefined {
