@@ -7,7 +7,7 @@ import type { Room } from "./rooms";
 
 const HISTORY_CAPTURE_TIMEOUT_MS = 2_000;
 
-/** Durable results are collected before assertions; a timeout also retains already-captured frames. */
+/** Durable results are collected before assertions; a failure also keeps the captured frames and the agent's own context. */
 export function scenarioEvidence(room: Room, agent: AgentIdentity) {
   const providerTrace = currentProviderTrace();
   let messages: CapturedMessage[] | undefined;
@@ -22,15 +22,22 @@ export function scenarioEvidence(room: Room, agent: AgentIdentity) {
       replies: fromAgent.filter((message) => message.messageType === MESSAGE_TYPE.Text),
     };
   };
-  const evidence = failureEvidence(async () => {
-    const captured = { roomId: room.id, agentId: agent.id, extra, providerTrace,
-      frames: room.messages.entries, deliveryUpdates: room.deliveryUpdates.entries };
+  const durableHistory = async () => {
     try {
       if (!messages) await withTimeout(read(), HISTORY_CAPTURE_TIMEOUT_MS, "durable history capture timed out");
-      return { ...captured, messages };
+      return { messages };
     } catch (error) {
-      return { ...captured, historyError: error };
+      return { historyError: error };
     }
+  };
+  // The first page of what the agent itself can rehydrate. A recall that missed a message absent from it is the platform's.
+  const agentContext = () =>
+    withTimeout(agent.rest.getChatContext({ chatId: room.id }), HISTORY_CAPTURE_TIMEOUT_MS, "agent context capture timed out")
+      .then((page) => ({ agentContext: page.data }), (error: unknown) => ({ agentContextError: error }));
+  const evidence = failureEvidence(async () => {
+    const [durable, context] = await Promise.all([durableHistory(), agentContext()]);
+    return { roomId: room.id, agentId: agent.id, extra, providerTrace,
+      frames: room.messages.entries, deliveryUpdates: room.deliveryUpdates.entries, ...context, ...durable };
   }, [agent.apiKey]);
   return { ...evidence, read, record: (value: unknown) => { extra = value; } };
 }

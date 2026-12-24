@@ -6,7 +6,7 @@
  */
 import path from "node:path";
 
-import { AgentSideConnection, ClientSideConnection, ndJsonStream, type Agent } from "@agentclientprotocol/sdk";
+import { AgentSideConnection, ClientSideConnection, ndJsonStream, RequestError, type Agent } from "@agentclientprotocol/sdk";
 import type * as schema from "@agentclientprotocol/sdk";
 
 import { BandACPClient } from "../../../src/adapters/acp/client";
@@ -62,6 +62,14 @@ function pipe() {
 /** Room a test addresses when it does not name one. */
 export const DEFAULT_CURSOR_ROOM = "room-1";
 
+/** The launch flag that has Cursor trust its workspace without asking. */
+export const TRUST_FLAG = "--trust";
+
+/** Cursor's refusal to open a session in a workspace nobody trusted. */
+export const untrustedWorkspace = (cwd: string): string =>
+  `Workspace Trust Required: ${cwd} is not trusted. Run 'agent' in this folder interactively to decide, ` +
+  `or start the ACP server with ${TRUST_FLAG}, --yolo, or -f if you trust it.`;
+
 /**
  * The Cursor processes the adapter starts, one per room. A room is told apart
  * by the workspace its process is launched in, which ends in the room id.
@@ -73,9 +81,10 @@ export class FakeCursorAgent {
   private readonly rooms = new Map<string, FakeCursorRoom>();
 
   /** Hands the adapter a real ACP connection to that room's Cursor process. */
-  public readonly connectionFactory: ACPClientConnectionFactory = async (client, { env, cwd }) => {
+  public readonly connectionFactory: ACPClientConnectionFactory = async (client, { command, env, cwd }) => {
     this.launchEnvs.push(env);
-    return this.room(path.basename(cwd ?? DEFAULT_CURSOR_ROOM)).connect(client);
+    const workspace = cwd ?? DEFAULT_CURSOR_ROOM;
+    return this.room(path.basename(workspace)).connect(client, command.includes(TRUST_FLAG) ? null : workspace);
   };
 
   public room(roomId: string): FakeCursorRoom {
@@ -110,12 +119,15 @@ export class FakeCursorRoom {
   private toolCalls = 0;
   private readonly sessionHolds = new CallHolds<[]>();
   private peer: AgentSideConnection | null = null;
+  /** The workspace the latest process refuses, not having been told to trust it: nobody trusted a room's by hand. */
+  private refusedWorkspace: string | null = null;
 
   public constructor(private readonly received: RecordLog<Received>) {}
 
-  public connect(client: schema.Client): ReturnType<ACPClientConnectionFactory> {
+  public connect(client: schema.Client, refusedWorkspace: string | null): ReturnType<ACPClientConnectionFactory> {
     this.launches++;
     this.stopped = false;
+    this.refusedWorkspace = refusedWorkspace;
     // A new process numbers its sessions from the start again.
     this.sessions = 0;
     const toAgent = pipe();
@@ -163,6 +175,9 @@ export class FakeCursorRoom {
       },
       newSession: async (params) => {
         this.record("session/new", params);
+        if (this.refusedWorkspace) {
+          throw RequestError.invalidRequest({ workspacePath: this.refusedWorkspace }, untrustedWorkspace(this.refusedWorkspace));
+        }
         await this.sessionHolds.pass();
         return { sessionId: `cursor-session-${++this.sessions}` };
       },

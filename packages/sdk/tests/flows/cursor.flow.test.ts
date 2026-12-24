@@ -4,13 +4,13 @@
  * connection. Each flow asserts what the room saw, what Cursor was told, and
  * how the platform settled each message.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CursorACPAdapter, type CursorACPAdapterOptions } from "../../src/adapters/cursor-acp";
 import { createDeferred } from "../../src/core/deferred";
-import { DEFAULT_CURSOR_DECISION_TIMEOUT_MS } from "../../src/adapters/cursor-acp/CursorRoomAgent";
+import { DEFAULT_CURSOR_ACP_COMMAND, DEFAULT_CURSOR_DECISION_TIMEOUT_MS } from "../../src/adapters/cursor-acp/CursorRoomAgent";
 import { CURSOR_COMMAND, CURSOR_DECISION_MESSAGES as SAYS } from "../../src/adapters/cursor-acp/messages";
 import { allowBandMcpTools, BAND_MCP_PERMISSION, CURSOR_PROJECT_CONFIG } from "../../src/adapters/cursor-acp/permissions";
 import { DEFAULT_WORKSPACE_DIRECTORY } from "../../src/adapters/shared/roomWorkspace";
@@ -18,10 +18,10 @@ import { sessionConfigSchema } from "../../src/runtime/types";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { ACP_SESSION_EVENT } from "../../src/converters/acp-client";
 import { BandPlatform, person, type BandRoom, type Outcome, type Posted } from "./support/bandPlatform";
-import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, type CursorTurn } from "./support/fakeCursorAgent";
+import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, TRUST_FLAG, untrustedWorkspace, type CursorTurn } from "./support/fakeCursorAgent";
 import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
 import { FAILURE_EVENT_TYPE } from "../../src/contracts/protocols";
-import { makeLoggerSpy, MISSING_REPLY, reportedFailures, tmpRoot, type ReportedFailure } from "../testUtils";
+import { makeLoggerSpy, MISSING_REPLY, reportedFailures, roomWorkspacePath, tmpRoot, type ReportedFailure } from "../testUtils";
 import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
 
 const OWNER = "owner";
@@ -814,7 +814,63 @@ describe("Cursor in a Band room", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  // The adapter trusts the folders it creates, which every other turn here relies on.
+  it("fails the turn with Cursor's refusal when a custom command leaves the room's workspace untrusted", async () => {
+    const root = tmpRoot();
+    await using session = await cursorRoom({ cwd: root, command: [...DEFAULT_CURSOR_ACP_COMMAND] });
+
+    expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(roomWorkspacePath(root, DEFAULT_CURSOR_ROOM)))]);
+  });
+
+  it("leaves a room folder linked to another directory untrusted", async () => {
+    const root = await realpath(tmpRoot());
+    const repository = join(root, "repository");
+    const roomFolder = roomWorkspacePath(root, DEFAULT_CURSOR_ROOM);
+    await mkdir(dirname(roomFolder), { recursive: true });
+    await mkdir(repository);
+    await symlink(repository, roomFolder);
+    await using session = await cursorRoom({ cwd: root });
+
+    expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(repository))]);
+  });
+
+  it("trusts the room's folder under a cwd that is itself reached through a link", async () => {
+    const root = tmpRoot();
+    await mkdir(join(root, "real"));
+    await symlink(join(root, "real"), join(root, "link"));
+    await using session = await cursorRoom({ cwd: join(root, "link") });
+    const { room, agent } = session;
+    agent.nextTurn(async (turn) => turn.say("Notes updated"));
+
+    expect(await room.outcome(await room.say(OWNER, "Please update the notes"))).toBe("processed");
+  });
+
+  describe("in a folder the operator named", () => {
+    const named = (root: string) => ({ cwd: undefined, workspaceForRoom: (roomId: string) => join(root, roomId) });
+
+    it("leaves trusting the folder to the operator", async () => {
+      const root = await realpath(tmpRoot());
+      await using session = await cursorRoom(named(root));
+
+      expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(join(root, DEFAULT_CURSOR_ROOM)))]);
+    });
+
+    it("runs the turn once the operator's command trusts the folder", async () => {
+      await using session = await cursorRoom({ ...named(tmpRoot()), command: [...DEFAULT_CURSOR_ACP_COMMAND, TRUST_FLAG] });
+      const { room, agent } = session;
+      agent.nextTurn(async (turn) => turn.say("Notes updated"));
+
+      expect(await room.outcome(await room.say(OWNER, "Please update the notes"))).toBe("processed");
+    });
+  });
 });
+
+/** OWNER asks Cursor for something; resolves with the failures the room was told about once the turn failed. */
+async function refusalOf(room: BandRoom): Promise<string[]> {
+  expect(await room.outcome(await room.say(OWNER, "Please update the notes"))).toBe("failed");
+  return reportedFailures(room.events(FAILURE_EVENT_TYPE)).map((failure) => failure.content);
+}
 
 describe("Cursor holds the room's other work until a handed-back turn ends", () => {
   it("answers a follow-up sent after the closing reply but before the prompt completes, as its own turn", async () => {

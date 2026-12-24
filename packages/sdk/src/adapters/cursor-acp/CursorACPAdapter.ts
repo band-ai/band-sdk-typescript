@@ -1,6 +1,10 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
+
 import { ACPClientAdapter } from "../acp";
 import { assertPermissionTimeoutMs } from "../acp/ACPRoomAgent";
-import { CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
+import { defaultWorkspaceRoot } from "../shared/roomWorkspace";
+import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
 
 /**
  * Runs Cursor's ACP agent, one process per room. Approvals, questions and
@@ -9,6 +13,8 @@ import { CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptio
 export class CursorACPAdapter extends ACPClientAdapter {
   protected readonly provider = "cursor-acp";
   private readonly settings: CursorDecisionSettings;
+  /** Where the default layout keeps room folders, or `null` when the operator chose the command or the folders. */
+  private readonly ownWorkspaceRoot: string | null;
 
   public constructor(options: CursorACPAdapterOptions = {}) {
     validateOptions(options);
@@ -22,10 +28,25 @@ export class CursorACPAdapter extends ACPClientAdapter {
       authMethod: hasCredential(env) ? null : CURSOR_LOGIN,
     });
     this.settings = options;
+    this.ownWorkspaceRoot = options.command || options.workspaceForRoom ? null : defaultWorkspaceRoot(options.cwd);
   }
 
   protected override createRoom(roomId: string, workspace: string): CursorRoomAgent {
-    return new CursorRoomAgent(this.roomAgentOptions(roomId, workspace), this.settings);
+    const room = this.roomAgentOptions(roomId, workspace);
+    const command = this.isOwnWorkspace(roomId, workspace) ? [...room.command, CURSOR_TRUST_WORKSPACE_FLAG] : room.command;
+    return new CursorRoomAgent({ ...room, command }, this.settings);
+  }
+
+  /**
+   * Whether `workspace` is the folder this adapter keeps for the room, which nobody could trust by
+   * hand. A folder the operator named, or linked into the default layout, may hold someone's
+   * Cursor configuration, so trusting it is their call.
+   */
+  private isOwnWorkspace(roomId: string, workspace: string): boolean {
+    if (this.ownWorkspaceRoot === null) return false;
+    // `workspace` is a real path, so only a link inside the layout makes the two differ.
+    const { dir: cwd, base: directory } = path.parse(this.ownWorkspaceRoot);
+    return workspace === path.join(realpathSync(cwd), directory, roomId);
   }
 }
 
