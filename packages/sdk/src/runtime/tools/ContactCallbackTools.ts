@@ -1,4 +1,5 @@
 import { asErrorMessage } from "../../core/coercion";
+import { assertFreshSend } from "../../client/rest/messageDelivery";
 import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
 import type {
   AgentToolsRestApi,
@@ -97,6 +98,8 @@ export class ContactCallbackTools implements AdapterToolsProtocol {
     mentions?: MentionInput,
     options?: SendMessageOptions,
   ): Promise<ToolOperationResult> {
+    const idempotencyKey = options?.idempotencyKey;
+    assertFreshSend(options?.priorUnknown, idempotencyKey);
     // A keyed send names a durable operation the contact-callback context
     // cannot stand: it holds no turn journal, so nothing could reserve,
     // settle, or replay it. It is refused before any room, endpoint, or
@@ -116,15 +119,10 @@ export class ContactCallbackTools implements AdapterToolsProtocol {
       ? mentions
       : undefined;
 
-    // No options 3rd arg: forwarding DEFAULT_REQUEST_OPTIONS here would override
-    // FernRestAdapter's own MESSAGE_SEND_MAX_RETRIES cap.
-    return this.rest.createChatMessage(
-      roomId,
-      {
-        content,
-        ...(normalizedMentions ? { mentions: normalizedMentions } : {}),
-      },
-    );
+    const message = { content, ...(normalizedMentions ? { mentions: normalizedMentions } : {}) };
+    return idempotencyKey === undefined
+      ? this.rest.createChatMessage(roomId, message)
+      : this.rest.createChatMessage(roomId, message, { idempotencyKey });
   }
 
   public async sendNotice(

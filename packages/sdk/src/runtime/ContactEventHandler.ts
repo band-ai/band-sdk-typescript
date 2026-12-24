@@ -1,4 +1,5 @@
 import { assertNever } from "../core/errors";
+import { DeliveryUnknownError } from "../core/deliveryFailedError";
 import { resolveLogger, type Logger } from "../core/logger";
 import type { ContactEvent, MessageEvent } from "../platform/events";
 import {
@@ -153,7 +154,9 @@ export class ContactEventHandler {
         await this.handleHubRoom(event);
       }
     } catch (error) {
-      this.rollbackDedup(dedupKey);
+      if (!(error instanceof ContactEventHandlerError && error.cause instanceof DeliveryUnknownError)) {
+        this.rollbackDedup(dedupKey);
+      }
       throw error;
     }
   }
@@ -209,7 +212,7 @@ export class ContactEventHandler {
         metadata: { contactEventType: event.type, payload: event.payload },
       });
     } catch (error) {
-      persistFailure = this.buildHandlerError(event, "hub_room_persist", error, true);
+      persistFailure = this.buildHandlerError(event, "hub_room_persist", error, !(error instanceof DeliveryUnknownError));
       this.logFailure(event, persistFailure.stage, persistFailure.retryable, error);
     }
 

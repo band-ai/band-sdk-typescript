@@ -1,5 +1,7 @@
-import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NO_CONTENT, HTTP_UNPROCESSABLE, RoomExecutionStoppedError, UnsupportedFeatureError } from "../../core/errors";
-import { resolveLogger, type Logger } from "../../core/logger";
+import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NO_CONTENT, HTTP_UNPROCESSABLE, RoomExecutionStoppedError, UnsupportedFeatureError, ValidationError } from "../../core/errors";
+import type { Logger } from "../../core/logger";
+import { DeliveryUnknownError } from "../../core/deliveryFailedError";
+import { eitherSignal } from "../../core/signals";
 import { asNullableString, asOptionalRecord, asString } from "../../adapters/shared/coercion";
 import type {
   GetBoardArgs, SetBoardArgs, ListTasksArgs, CreateTaskArgs, UpdateTaskArgs, WireBoard, WireTask, WireTaskPage,
@@ -25,16 +27,15 @@ import {
 } from "./requestOptions";
 import type { ActivityCapability } from "./activityCapability";
 import {
-  contextCursorAfter,
-  deliverMessage,
-  sameFingerprint,
-  sentFingerprint,
-  sortsAfterAnchor,
-  storedFingerprint,
-  type MessageDelivery,
-  type PostFingerprint,
+  assertFreshSend,
+  classifyFailedAttempt,
+  followedMessageRedirect,
+  hasMessageSuccessClaim,
+  IDEMPOTENCY_KEY,
+  IDEMPOTENCY_REPLAYED,
+  outboundSendOutcome,
 } from "./messageDelivery";
-import { fetchCursorFirst, fetchCursorTail, normalizePaginationMetadata, TEXT_MESSAGE } from "./pagination";
+import { normalizePaginationMetadata } from "./pagination";
 import { normalizeContactRequestsResult } from "./responseNormalization";
 import { OPTIONAL_UNSUPPORTED_MESSAGES } from "./unsupportedMessages";
 import type {
@@ -395,9 +396,11 @@ export interface FernRestAdapterOptions {
   logger?: Logger;
   /** Lazily builds the SDK-controlled client `createChatMessageOnce` posts through; without it, keyed operations are refused. */
   onceClientFactory?: () => FernBandClientLike;
+  /** Select the user-authenticated endpoint when posting with a user API key. */
+  messageScope?: "agent" | "me";
 }
 
-/** No Fern transport retries: deliverMessage owns post resends; a failed read-back is answered by a resend. */
+/** The message endpoint gets a single attempt at every SDK entry point. */
 const NO_TRANSPORT_RETRIES: RestRequestOptions = { maxRetries: 0 };
 
 /** Band's message, in a 403, for a post refused because it stopped the agent in the room. */
@@ -405,7 +408,7 @@ const EXECUTION_STOPPED_MESSAGE = "execution is stopped";
 
 /** A Fern call whose raw response is readable: every generated endpoint returns one. */
 interface RawResponseCall {
-  withRawResponse(): Promise<{ data: unknown; rawResponse: { status: number } }>;
+  withRawResponse(): Promise<{ data: unknown; rawResponse: { status: number; headers?: Headers; redirected?: boolean } }>;
 }
 
 function hasRawResponse(call: Promise<unknown>): call is Promise<unknown> & RawResponseCall {
@@ -438,7 +441,7 @@ async function postedUnlessStopped<T>(chatId: string, post: () => Promise<T>): P
   try {
     return await post();
   } catch (error: unknown) {
-    if (hasStatusCode(error, HTTP_FORBIDDEN) && errorBodyMessage(error)?.toLowerCase().includes(EXECUTION_STOPPED_MESSAGE)) {
+    if (hasStatusCode(error, HTTP_FORBIDDEN) && !followedMessageRedirect(error) && !hasMessageSuccessClaim(error) && errorBodyMessage(error)?.toLowerCase().includes(EXECUTION_STOPPED_MESSAGE)) {
       throw new RoomExecutionStoppedError(chatId, error);
     }
     throw error;
@@ -446,12 +449,14 @@ async function postedUnlessStopped<T>(chatId: string, post: () => Promise<T>): P
 }
 
 /** The client's chat message creation endpoint, in the order the generated clients expose it. */
-function chatMessageEndpoint(client: FernBandClientLike, missing: string) {
-  const api = client.chatMessages?.createChatMessage?.bind(client.chatMessages)
-    ?? client.agentApiMessages?.createAgentChatMessage?.bind(client.agentApiMessages)
-    ?? client.myChatMessages?.createMyChatMessage?.bind(client.myChatMessages);
+function chatMessageEndpoint(client: FernBandClientLike, scope: FernRestAdapterOptions["messageScope"]) {
+  const human = () => client.myChatMessages?.createMyChatMessage?.bind(client.myChatMessages)
+    ?? client.humanApiMessages?.sendMyChatMessage?.bind(client.humanApiMessages);
+  const agent = () => client.chatMessages?.createChatMessage?.bind(client.chatMessages)
+    ?? client.agentApiMessages?.createAgentChatMessage?.bind(client.agentApiMessages);
+  const api = scope === "me" ? human() : scope === "agent" ? agent() : agent() ?? human();
   if (!api) {
-    throw new UnsupportedFeatureError(missing);
+    throw new UnsupportedFeatureError("Fern client missing chat message creation endpoint");
   }
   return api;
 }
@@ -473,13 +478,14 @@ export class FernRestAdapter implements RestApi {
   private readonly onceClientFactory: (() => FernBandClientLike) | undefined;
   private onceClient: FernBandClientLike | undefined;
   private readonly activityCapability?: ActivityCapability;
-  private readonly logger: Logger;
+  private readonly messageScope?: FernRestAdapterOptions["messageScope"];
 
+  /** A supplied client's fetch must refuse message POST redirects. */
   public constructor(client: FernBandClientLike, options: FernRestAdapterOptions = {}) {
     this.client = client;
     this.onceClientFactory = options.onceClientFactory;
     this.activityCapability = options.activityCapability;
-    this.logger = resolveLogger(options.logger);
+    this.messageScope = options.messageScope;
   }
 
   public async getAgentMe(options?: RestRequestOptions): Promise<AgentIdentity> {
@@ -509,50 +515,10 @@ export class FernRestAdapter implements RestApi {
     message: ChatMessageInput,
     options: MessagePostOptions = {},
   ): Promise<ToolOperationResult> {
-    const api = chatMessageEndpoint(this.client, "Fern client missing chat message creation endpoint");
-    const { delivery, ...requestOptions } = options;
-    const body = chatMessageBody(message);
-    // Each attempt is seen by deliverMessage, which owns the resends.
-    const attemptOptions = { ...mergeOptions(requestOptions), ...NO_TRANSPORT_RETRIES };
-    const fingerprint = sentFingerprint(message.content, message.mentions ?? []);
-    // Any uncertain settle that does not find the post must credit after-anchor
-    // matches before/after resend (and in finally if delivery throws) so a twin
-    // left in the room cannot be claimed by a later turn.
-    let creditTwins = false;
-    const findPosted = delivery
-      ? async () => {
-        try {
-          const found = await this.findPosted(chatId, fingerprint, delivery);
-          if (found) return found;
-          creditTwins = true;
-          await this.creditMatchingPosts(chatId, fingerprint, delivery);
-          return null;
-        } catch (error) {
-          this.logger.warn("Could not read the room back to settle a message post", { roomId: chatId, error });
-          creditTwins = true;
-          await this.creditMatchingPosts(chatId, fingerprint, delivery);
-          throw error;
-        }
-      }
-      : undefined;
-    try {
-      const delivered = await deliverMessage({
-        post: () => postedUnlessStopped(chatId, () => api(chatId, body, attemptOptions)),
-        findPosted,
-        stopped: delivery?.stopped,
-        logger: this.logger,
-        roomId: chatId,
-      });
-      const result = "found" in delivered
-        ? { id: delivered.found.id, success: true }
-        : normalizeToolOperationResult(delivered.posted);
-      if (typeof result.id === "string") delivery?.attributed.add(result.id);
-      return result;
-    } finally {
-      // Catch twins that landed after the pre-resend walk, including when
-      // deliverMessage threw after a committed uncertain attempt.
-      if (delivery && creditTwins) await this.creditMatchingPosts(chatId, fingerprint, delivery);
-    }
+    const client = this.onceClientFactory ? this.singleAttemptClient() : this.client;
+    const result = await this.postChatMessage(client, chatId, message, options);
+    if (typeof result.id === "string") options.delivery?.attributed.add(result.id);
+    return result;
   }
 
   /** The once port stands only on the SDK-controlled client a factory builds. */
@@ -560,98 +526,86 @@ export class FernRestAdapter implements RestApi {
     return this.onceClientFactory !== undefined;
   }
 
-  /**
-   * The once port: at most one SDK-issued HTTP POST, transport retries
-   * disabled on both the client and the attempt, and the client's Fetch
-   * forcing `redirect: "error"`, so a redirect lands as a failure this caller
-   * classifies, never as a second POST. No read-back, no resends: the post's
-   * answer is what the response says. The SDK-controlled client is built
-   * lazily from the factory; the legacy client's policy stands unchanged.
-   * Without a factory the port refuses before any request: an injected
-   * client is not verified to refuse redirects and retries.
-   */
   public async createChatMessageOnce(
     chatId: string,
     message: ChatMessageInput,
-    options?: RestRequestOptions,
+    options: MessagePostOptions = {},
   ): Promise<ToolOperationResult> {
-    if (this.onceClientFactory === undefined) {
-      throw new UnsupportedFeatureError("The once port has no SDK-controlled client: construct the adapter with an onceClientFactory so the post's redirects and retries are refused, or deliver without an operation id");
-    }
-    const onceClient = (this.onceClient ??= this.onceClientFactory());
-    const api = chatMessageEndpoint(onceClient, "The once client has no chat message creation endpoint");
-    const body = chatMessageBody(message);
-    const attemptOptions = { ...mergeOptions(options), ...NO_TRANSPORT_RETRIES };
-    const posted = await postedUnlessStopped(chatId, () => api(chatId, body, attemptOptions));
-    return normalizeToolOperationResult(posted);
+    return this.postChatMessage(this.singleAttemptClient(), chatId, message, options);
   }
 
-  /**
-   * This agent's text message matching `fingerprint` that Band stored after
-   * the delivery's anchor and no other delivery was credited with, read from
-   * the anchor on. Null when absent. Throws when the room cannot be read —
-   * the caller credits any matches it can see, then treats settle as a miss.
-   */
-  private async findPosted(
-    chatId: string,
-    fingerprint: PostFingerprint,
-    delivery: MessageDelivery,
-  ): Promise<PlatformChatMessage | null> {
-    const isThisPost = (message: PlatformChatMessage) =>
-      message.sender_id === delivery.selfId
-      && message.message_type === TEXT_MESSAGE
-      && sortsAfterAnchor(message, delivery.anchor)
-      && !delivery.attributed.has(message.id)
-      && sameFingerprint(storedFingerprint(message), fingerprint);
-    const walkFrom = async (from: string | undefined) => fetchCursorFirst(
-      (page) => this.getChatContext({ chatId, ...page }, NO_TRANSPORT_RETRIES),
-      { where: isThisPost, from },
-    );
-    try {
-      return await walkFrom(contextCursorAfter(delivery.anchor));
-    } catch (error) {
-      // A cursor Band no longer reads this way: the whole room, from its start.
-      // isThisPost still keeps the after-anchor filter so a pre-trigger twin
-      // cannot settle an uncertain post that never committed.
-      if (!hasStatusCode(error, HTTP_UNPROCESSABLE)) throw error;
-      this.logger.warn("Band refused the read-back cursor; reading the room from its start", { roomId: chatId });
-      return await walkFrom(undefined);
+  private singleAttemptClient(): FernBandClientLike {
+    if (!this.onceClientFactory) {
+      throw new UnsupportedFeatureError("Single-attempt message posting has no SDK-controlled client");
     }
+    return (this.onceClient ??= this.onceClientFactory());
   }
 
-  /**
-   * Credits every own after-anchor fingerprint match already in the room.
-   * Best-effort: a read failure leaves attribution unchanged so delivery can
-   * still resend under at-least-once.
-   */
-  private async creditMatchingPosts(
+  private async postChatMessage(
+    client: FernBandClientLike,
     chatId: string,
-    fingerprint: PostFingerprint,
-    delivery: MessageDelivery,
-  ): Promise<void> {
-    const isMatch = (message: PlatformChatMessage) =>
-      message.sender_id === delivery.selfId
-      && message.message_type === TEXT_MESSAGE
-      && sortsAfterAnchor(message, delivery.anchor)
-      && sameFingerprint(storedFingerprint(message), fingerprint);
-    const creditFrom = async (from: string | undefined) => {
-      const { items } = await fetchCursorTail(
-        (page) => this.getChatContext({ chatId, ...page }, NO_TRANSPORT_RETRIES),
-        { keep: Number.MAX_SAFE_INTEGER, where: isMatch, from },
-      );
-      for (const message of items) delivery.attributed.add(message.id);
+    message: ChatMessageInput,
+    options: MessagePostOptions,
+  ): Promise<ToolOperationResult> {
+    const { delivery, idempotencyKey, priorUnknown, ...requestOptions } = options;
+    assertFreshSend(priorUnknown, idempotencyKey);
+    const headers = requestOptions.headers ?? {};
+    if (Object.keys(headers).some((name) => name.toLowerCase() === IDEMPOTENCY_KEY.toLowerCase())) {
+      throw new ValidationError("Pass Idempotency-Key through idempotencyKey");
+    }
+    const abortSignal = requestOptions.abortSignal
+      ? eitherSignal(requestOptions.abortSignal, delivery?.stopped)
+      : delivery?.stopped;
+    const attemptOptions = {
+      ...mergeOptions(requestOptions),
+      // Fern removes an inherited header when the per-call value is undefined.
+      headers: { ...headers, [IDEMPOTENCY_KEY]: idempotencyKey },
+      ...(abortSignal === undefined ? {} : { abortSignal }),
+      ...NO_TRANSPORT_RETRIES,
     };
-    try {
-      try {
-        await creditFrom(contextCursorAfter(delivery.anchor));
-      } catch (error) {
-        if (!hasStatusCode(error, HTTP_UNPROCESSABLE)) throw error;
-        this.logger.warn("Band refused the credit-walk cursor; reading the room from its start", { roomId: chatId });
-        await creditFrom(undefined);
-      }
-    } catch (error) {
-      this.logger.warn("Could not credit matching posts after an uncertain settle", { roomId: chatId, error });
+    if (attemptOptions.abortSignal?.aborted) throw new ValidationError("The message send was cancelled before dispatch");
+    const api = chatMessageEndpoint(client, this.messageScope);
+    const body = chatMessageBody(message);
+    const response = await postedUnlessStopped(chatId, async () => {
+      const call = api(chatId, body, attemptOptions);
+      return hasRawResponse(call) ? await call.withRawResponse() : { data: await call, rawResponse: undefined };
+    }).catch((error: unknown) => {
+      if (classifyFailedAttempt(error) === "refused") throw error;
+      throw new DeliveryUnknownError(error, undefined, undefined, idempotencyKey);
+    });
+    const { status, headers: responseHeaders, redirected } = response.rawResponse ?? {};
+    if (redirected) {
+      throw new DeliveryUnknownError(new Error("The message transport followed a redirect"), undefined, undefined, idempotencyKey);
     }
+    const payload = response.rawResponse === undefined
+      ? normalizeToolOperationResult(response.data)
+      : asMetadataMap(asMetadataMap(response.data)?.data) ?? {};
+    // Only validated response headers attest a keyed receipt.
+    const { idempotency: _unverifiedReceipt, ...result } = payload;
+    const hasId = typeof result.id === "string" && result.id.trim().length > 0;
+    const hasRecipients = Array.isArray(result.recipients) && result.recipients.every((recipient: unknown) => {
+      const id = asMetadataMap(recipient)?.id;
+      return typeof id === "string" && id.trim().length > 0;
+    });
+    const outcome = outboundSendOutcome({
+      status: response.rawResponse === undefined ? 201 : (status === 200 || status === 201 ? status : undefined),
+      // A structural client injected without Fern's raw response port already
+      // owns acknowledgement parsing. Its returned ID cannot attest a key.
+      acknowledged: hasId && (response.rawResponse === undefined
+        ? (result.success === true && result.ok !== false) || (result.success === undefined && result.ok === true)
+        : result.success === true && hasRecipients),
+      reported_success: result.success === true,
+      request_key: idempotencyKey,
+      response_key: responseHeaders?.get?.(IDEMPOTENCY_KEY) ?? undefined,
+      replayed: responseHeaders?.get?.(IDEMPOTENCY_REPLAYED) ?? undefined,
+    });
+    if (outcome === "unknown" || outcome === "refused") {
+      throw new DeliveryUnknownError(new Error("The message endpoint returned an invalid acknowledgement"), undefined, undefined, idempotencyKey);
+    }
+    if (idempotencyKey !== undefined && (outcome === "confirmed_keyed" || outcome === "confirmed_replay")) {
+      return { ...result, idempotency: { key: idempotencyKey, replayed: outcome === "confirmed_replay" } };
+    }
+    return result;
   }
 
   public async createChatEvent(

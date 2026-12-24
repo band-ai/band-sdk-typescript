@@ -37,7 +37,7 @@ import type {
   RestApi,
 } from "./types";
 import type { ReportActivityOptions, RestRequestOptions } from "./requestOptions";
-import { servesOncePost } from "./messageDelivery";
+import { assertFreshSend, servesOncePost } from "./messageDelivery";
 import { OPTIONAL_UNSUPPORTED_MESSAGES } from "./unsupportedMessages";
 
 export { FernRestAdapter } from "./FernRestAdapter";
@@ -71,6 +71,7 @@ export class RestFacade implements RestApi {
     message: ChatMessageInput,
     options?: MessagePostOptions,
   ): Promise<ToolOperationResult> {
+    assertFreshSend(options?.priorUnknown, options?.idempotencyKey);
     return this.forward("createChatMessage", () => this.api.createChatMessage(chatId, message, options), {
       chatId,
       messageType: message.messageType ?? "text",
@@ -81,8 +82,9 @@ export class RestFacade implements RestApi {
   public async createChatMessageOnce(
     chatId: string,
     message: ChatMessageInput,
-    options?: RestRequestOptions,
+    options?: MessagePostOptions,
   ): Promise<ToolOperationResult> {
+    assertFreshSend(options?.priorUnknown, options?.idempotencyKey);
     return this.callOptional(
       "createChatMessageOnce",
       OPTIONAL_UNSUPPORTED_MESSAGES.createChatMessageOnce,

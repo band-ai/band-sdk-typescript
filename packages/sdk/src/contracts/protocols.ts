@@ -61,9 +61,13 @@ export interface HistoryLike {
 export interface SendMessageOptions {
   /**
    * The keyed operation's id; README "Keyed operations (`operation_id`)" states
-   * its rules. Without it, the call keeps the legacy at-least-once delivery.
+   * its rules.
    */
   operationId?: string;
+  /** A canonical UUIDv4 for this deliberate send. Use the same UUID as `operationId` when supplying both. */
+  idempotencyKey?: string;
+  /** Retain the earlier unknown outcome without dispatching another POST. */
+  priorUnknown?: boolean;
 }
 
 export interface MessagingTools {

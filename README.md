@@ -605,6 +605,12 @@ failed, as ToolNode reports it. Graphs passed as `graph` or `graphFactory`,
 and agents that run their own loop (Letta's server, Claude SDK, Codex, ACP,
 OpenCode), keep their own control flow.
 
+### Message send outcomes
+
+The SDK makes one HTTP attempt per text-message call through `sendMessage`, `band_send_message` or `createChatMessage`. If a response is lost or ambiguous, `DeliveryUnknownError` reports that the message may already be stored. Tool dispatch exposes `details.kind: "delivery_unknown"`. Keep the original intent unresolved and use authoritative evidence tied to that intent before attempting recovery. Room history cannot identify a send from its text or absence.
+
+For a deliberate fresh send, pass a canonical UUIDv4 as `idempotencyKey` to `sendMessage` or `createChatMessage`. The SDK sends one `Idempotency-Key` header. On a valid acknowledgement with matching response headers, `result.idempotency` contains the key and the server's `replayed` flag. An older server can acknowledge the send without returning a keyed receipt. Persist the account, room, payload and key before dispatch if the application resumes work across processes. Pass `priorUnknown: true` when reporting a recovered unresolved intent through these methods. This returns the unknown outcome without another POST. Assign a fresh key to each intended new message, including messages with identical text. Set the Fern REST adapter option `messageScope: "me"` for user-authenticated sends.
+
 ### Keyed operations (`operation_id`)
 
 A caller that passes `operation_id` (a string) to `band_send_message` or
@@ -624,10 +630,7 @@ the server resolves meets both. A server without it refuses a call that carries
 serve keyed operations. Keyed delivery stands only where the SDK
 controls the post's transport: `BandLink`'s default REST wiring installs a once client with
 the same endpoint and auth as the legacy client, transport retries disabled,
-and a Fetch that refuses redirects. An injected REST client that has no
-SDK-controlled once client refuses keyed posts before any request; the SDK
-never infers the capability from an injected client, and the legacy post's
-redirect policy stands unchanged.
+and a Fetch that refuses redirects. The default REST wiring uses this client for all text-message POSTs. The journal requires an SDK-controlled once client to admit a keyed operation.
 
 **Outcomes.**
 - *Settled.* The post's answer stood committed: a same-`operation_id` call —
@@ -639,12 +642,11 @@ redirect policy stands unchanged.
   *changed* payload conflicts with the standing operation and is refused
   before any post.
 - *Released.* A send that provably committed nothing — its turn was cut short
-  before the post, infrastructure in front of Band answered 408 or 429, or
-  Band answered that it has stopped the agent in the room — fails for that
+  before the post or Band answered that it has stopped the agent in the room — fails for that
   call but burns nothing: a later same-id call (for example, the answer to an
   inbound Band serves again after a play) is admitted and posts.
 - *Unknown.* The attempt's report is ambiguous — a redirect away from the
-  post's origin, an unanswered 5xx, or a process killed between the post and
+  post's origin, an ambiguous 408, 409, 429 or 5xx, or a process killed between the post and
   its answer. On restart the SDK announces the operation with its id (a
   `delivery.unrecorded` report) and never reposts it; a same-id retry joins
   the stored unknown, and the next turn proceeds. Recovery beyond that is the
