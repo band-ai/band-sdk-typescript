@@ -4,7 +4,7 @@
  * connection. Each flow asserts what the room saw, what Cursor was told, and
  * how the platform settled each message.
  */
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -831,6 +831,18 @@ describe("Cursor in a Band room", () => {
       await using session = await cursorRoom(named(root));
 
       expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(join(root, DEFAULT_CURSOR_ROOM)))]);
+    });
+
+    it("leaves a room folder linked to another directory untrusted", async () => {
+      const root = await realpath(tmpRoot());
+      const repository = join(root, "repository");
+      const roomFolder = roomWorkspacePath(root, DEFAULT_CURSOR_ROOM);
+      await mkdir(dirname(roomFolder), { recursive: true });
+      await mkdir(repository);
+      await symlink(repository, roomFolder);
+      await using session = await cursorRoom({ cwd: root });
+
+      expect(await refusalOf(session.room)).toEqual([expect.stringContaining(untrustedWorkspace(repository))]);
     });
 
     it("runs the turn once the operator's command trusts the folder", async () => {

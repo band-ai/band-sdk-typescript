@@ -1,5 +1,9 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
+
 import { ACPClientAdapter } from "../acp";
 import { assertPermissionTimeoutMs } from "../acp/ACPRoomAgent";
+import { DEFAULT_WORKSPACE_DIRECTORY } from "../shared/roomWorkspace";
 import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
 
 /**
@@ -9,6 +13,8 @@ import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAN
 export class CursorACPAdapter extends ACPClientAdapter {
   protected readonly provider = "cursor-acp";
   private readonly settings: CursorDecisionSettings;
+  /** The `cwd` of the default layout, or `null` when the operator chose the command or the folders. */
+  private readonly defaultLayoutCwd: string | null;
 
   public constructor(options: CursorACPAdapterOptions = {}) {
     validateOptions(options);
@@ -16,16 +22,29 @@ export class CursorACPAdapter extends ACPClientAdapter {
     super({
       ...options,
       env,
-      command: options.command ?? defaultCommand(options),
+      command: options.command ?? [...DEFAULT_CURSOR_ACP_COMMAND],
       // A key or token already authenticates the CLI; ACP `cursor_login` is the interactive
       // login, which never answers on a headless runner (https://cursor.com/docs/cli/acp).
       authMethod: hasCredential(env) ? null : CURSOR_LOGIN,
     });
     this.settings = options;
+    this.defaultLayoutCwd = options.command || options.workspaceForRoom ? null : (options.cwd ?? process.cwd());
   }
 
   protected override createRoom(roomId: string, workspace: string): CursorRoomAgent {
-    return new CursorRoomAgent(this.roomAgentOptions(roomId, workspace), this.settings);
+    const room = this.roomAgentOptions(roomId, workspace);
+    const command = this.isOwnWorkspace(roomId, workspace) ? [...room.command, CURSOR_TRUST_WORKSPACE_FLAG] : room.command;
+    return new CursorRoomAgent({ ...room, command }, this.settings);
+  }
+
+  /**
+   * Whether `workspace` is the folder this adapter keeps for the room, which nobody could trust by
+   * hand. A folder the operator named, or linked into the default layout, may hold someone's
+   * Cursor configuration, so trusting it is their call.
+   */
+  private isOwnWorkspace(roomId: string, workspace: string): boolean {
+    if (this.defaultLayoutCwd === null) return false;
+    return workspace === path.join(realpathSync(this.defaultLayoutCwd), DEFAULT_WORKSPACE_DIRECTORY, roomId);
   }
 }
 
@@ -36,12 +55,6 @@ const CREDENTIAL_ENV = ["CURSOR_API_KEY", "CURSOR_AUTH_TOKEN"] as const;
 function hasCredential(env: Record<string, string> | undefined): boolean {
   const effective = { ...process.env, ...env };
   return CREDENTIAL_ENV.some((name) => Boolean(effective[name]));
-}
-
-// The default layout's folders are this adapter's own, which nobody could trust by hand. A folder
-// `workspaceForRoom` names may hold someone's Cursor configuration, so trusting it is their call.
-function defaultCommand({ workspaceForRoom }: CursorACPAdapterOptions): string[] {
-  return workspaceForRoom ? [...DEFAULT_CURSOR_ACP_COMMAND] : [...DEFAULT_CURSOR_ACP_COMMAND, CURSOR_TRUST_WORKSPACE_FLAG];
 }
 
 function cursorEnv(options: CursorACPAdapterOptions): Record<string, string> | undefined {
