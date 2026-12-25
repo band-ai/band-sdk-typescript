@@ -29,7 +29,7 @@ const SIGNATURES: ReadonlyArray<{ cause: FailureCause; pattern: RegExp }> = [
   { cause: FAILURE_CAUSE.provider, pattern: /an error occurred with the LLM request/i },
 ];
 
-const EVIDENCE_MAX_CHARACTERS = 160;
+export const EVIDENCE_MAX_CHARACTERS = 160;
 /** Up to the full stop that ends a sentence, even inside a quoted reply; one in a URL or a version does not. */
 const SENTENCE_END = /^.*?\.(?=["'”]?(?:\s|$))/;
 

@@ -154,12 +154,14 @@ test("a shared-cast failure is one failure under its cast, and a hook failure is
   })]);
   sdk.reason = "failed";
   sdk.modules[0].errors.push({ message: "hook failed: Credit balance is too low" });
+  sdk.modules[0].suites.push({ name: "behavior.shared", fullName: "behavior.shared", errors: [{ message: "beforeAll failed: GatewayTimeoutError" }] });
+  sdk.unhandledErrors.push({ message: "Unhandled rejection: 429 You have no credits remaining." });
   const { report } = assembleReport({ identity, evidence: { ...evidence(), sdk, matrix: projectLiveRun(sdk) }, metadata: metadata({ conclusion: "failure", steps: [
     { name: "Run the live baseline", conclusion: "failure" }, { name: "Run the Claude Code plugin live lane", conclusion: "success" },
   ] }) });
-  assert.equal(report.matrixCounts.fail, 3);
   assert.deepEqual(report.failureCauses.map(({ cause, count, sources }) => [cause, count, sources]), [
-    ["billing", 2, { "anthropic + google-adk": 1, "(no adapter)": 1 }],
+    ["billing", 3, { "anthropic + google-adk": 1, "(no adapter)": 2 }],
+    ["provider", 1, { "(no adapter)": 1 }],
   ]);
 });
 

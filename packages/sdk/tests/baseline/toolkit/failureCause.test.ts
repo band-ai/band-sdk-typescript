@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FAILURE_CAUSE, groupFailuresByCause, type FailureCause } from "./failureCause";
+import { EVIDENCE_MAX_CHARACTERS, FAILURE_CAUSE, groupFailuresByCause, type FailureCause } from "./failureCause";
 
 /** Failure text as the nightly recorded it, one per provider wording. */
 const OPENAI_NO_CREDITS =
@@ -102,10 +102,11 @@ describe("a night's failures grouped by cause", () => {
 
   it("caps a long provider line, and redacts a credential before the cut can split it", () => {
     const key = "sk-ant-abcdEFGH1234567890zzzz";
-    const [billing] = groupFailuresByCause([{ source: "plugin", error: `Credit balance is too low, ${"x".repeat(121)} ${key} and more` }]);
+    const lead = "Credit balance is too low, ";
+    const [billing] = groupFailuresByCause([{ source: "plugin", error: `${lead}${"x".repeat(EVIDENCE_MAX_CHARACTERS - lead.length - key.length / 2)} ${key} and more` }]);
     const [evidence = ""] = billing?.evidence ?? [];
 
-    expect(evidence).toHaveLength(160);
+    expect(evidence).toHaveLength(EVIDENCE_MAX_CHARACTERS);
     expect(evidence).not.toContain(key.slice(0, 8));
   });
 

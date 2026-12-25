@@ -203,7 +203,7 @@ function reportedModules(run: LiveRun): ReportedModule[] {
   }));
 }
 
-/** Reconstructs the reporter boundary so validation uses the identical cell projection. */
+/** The cells of a stored run, merged exactly as the reporter wrote them. */
 export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry): ScorecardRow[] {
   return runRows(reportedModules(run), run.unhandledErrors, roster);
 }
