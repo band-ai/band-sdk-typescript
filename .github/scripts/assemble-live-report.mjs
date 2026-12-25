@@ -4,8 +4,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { registry } from "../../packages/sdk/tests/baseline/toolkit/adapters.ts";
+import { FAILURE_CAUSE_ACTION, groupFailuresByCause } from "../../packages/sdk/tests/baseline/toolkit/failureCause.ts";
 import { toMarkdown } from "../../packages/sdk/tests/baseline/toolkit/scorecard.ts";
-import { projectLiveRun } from "../../packages/sdk/tests/baseline/toolkit/scorecardReporter.ts";
+import { projectLiveFailures, projectLiveRun } from "../../packages/sdk/tests/baseline/toolkit/scorecardReporter.ts";
 import { LIVE_LANES, liveCounts, validateLiveEvidence, workflowMetadataSchema } from "../../packages/sdk/tests/support/liveRunReport.ts";
 import { redactDiagnosticText, redactDiagnostics } from "../../packages/sdk/tests/support/redactDiagnostics.ts";
 
@@ -38,6 +39,23 @@ export function validateMetadata(metadata, identity) {
   return { problems, outcomes };
 }
 
+/** Every failure of both lanes; the plugin has no adapters, so its failures count under the lane. */
+function reportedFailures(lanes, roster) {
+  const sdk = lanes.sdk ? projectLiveFailures(lanes.sdk, roster) : [];
+  const plugin = lanes.plugin ? projectLiveFailures(lanes.plugin, roster) : [];
+  return [...sdk, ...plugin.map((failure) => ({ ...failure, source: LIVE_LANES.plugin.name }))];
+}
+
+function renderFailureCauses(groups) {
+  if (!groups.length) return [];
+  const where = (sources) => Object.entries(sources).map(([source, count]) => `${display(source)} ${count}`).join(", ");
+  return [
+    "**Failures by cause**", "", "| cause | failures | where | what it means | provider's words |", "| --- | ---: | --- | --- | --- |",
+    ...groups.map((group) => `| ${group.cause} | ${group.count} | ${where(group.sources)} | ${FAILURE_CAUSE_ACTION[group.cause]} | ${group.evidence.map(display).join("<br>") || "—"} |`),
+    "",
+  ];
+}
+
 export function assembleReport({ evidence, metadata, identity, filter = "", roster = registry, metadataError }) {
   const canonical = validateMetadata(metadata, identity);
   const validated = validateLiveEvidence(evidence, canonical.outcomes, (run) => projectLiveRun(run, roster));
@@ -65,7 +83,7 @@ export function assembleReport({ evidence, metadata, identity, filter = "", rost
   if (counts.plugin?.filtered) coverageProblems.push(`Claude Code plugin: ${counts.plugin.filtered} filtered tests`);
   const executedPassed = problems.length === 0;
   const complete = executedPassed && coverageProblems.length === 0;
-  const report = redactDiagnostics({ version: 1, identity, filter, verdict: complete ? "PASS" : "FAIL", executionVerdict: executedPassed ? "PASS" : "FAIL", acceptance: complete ? "COMPLETE" : "INCOMPLETE", problems, coverageProblems, counts, matrixCounts, groupedExclusions, lanes: validated.lanes, matrix: validated.matrix });
+  const report = redactDiagnostics({ version: 1, identity, filter, verdict: complete ? "PASS" : "FAIL", executionVerdict: executedPassed ? "PASS" : "FAIL", acceptance: complete ? "COMPLETE" : "INCOMPLETE", problems, failureCauses: groupFailuresByCause(reportedFailures(validated.lanes, roster)), coverageProblems, counts, matrixCounts, groupedExclusions, lanes: validated.lanes, matrix: validated.matrix });
   return { report, markdown: renderReport(report) };
 }
 
@@ -76,6 +94,7 @@ export function renderReport(report) {
     `Commit \`${display(identity.sha)}\` · SDK scope: \`${display(filter || "full suite")}\` · plugin scope: ${counts.plugin?.filtered ? "filtered live lane" : "full live lane"}`,
     `**Executed lanes: ${report.executionVerdict}** · **Nightly acceptance: ${report.acceptance}**`,
     "",
+    ...renderFailureCauses(report.failureCauses),
   ];
   if (problems.length) lines.push("**Failures and incomplete evidence**", "", ...[...new Set(problems)].map((problem) => `- ${display(problem)}`), "");
   if (coverageProblems.length) lines.push("**Required acceptance still incomplete**", "", ...coverageProblems.map((problem) => `- ${display(problem)}`), "");

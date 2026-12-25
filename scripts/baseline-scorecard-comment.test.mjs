@@ -118,6 +118,64 @@ test("October 8 renders failed plugin tests before green SDK cells, and separate
   assert.match(markdown, /Nightly acceptance: INCOMPLETE/);
 });
 
+test("a red night leads with its failures grouped by cause, and a cause never turns it green", () => {
+  const noCredits = "expected delivery status \"processed\", but it was failed after 1 attempt(s): 429 You have no credits remaining. Add credits to continue using the API.";
+  const failed = (adapter, scenario, message) => testCase(adapter, {
+    id: `${scenario}-${adapter}`, fullName: `behavior.${scenario} > ${adapter}`, parent: { type: "suite", name: `behavior.${scenario}` }, state: "failed", errors: [{ message }],
+  });
+  const sdk = lane("sdk", [
+    failed("openai", "repliesOnce", noCredits), failed("openai", "remembers", noCredits), failed("langgraph", "repliesOnce", noCredits),
+    failed("codex", "remembers", "reply does not contain \"pineapple\""),
+  ]);
+  sdk.reason = "failed";
+  const plugin = lane("plugin", [
+    testCase("pushes a message", { state: "failed", errors: [{ message: "plugin exited" }] }),
+    testCase("connects a session", { state: "failed", errors: [{ message: "plugin exited" }, { message: "Claude Code returned an error result: Credit balance is too low" }] }),
+  ]);
+  plugin.reason = "failed";
+  const { report, markdown } = assembleReport({ identity, evidence: { sdk, plugin, matrix: projectLiveRun(sdk) }, metadata: metadata({ conclusion: "failure", steps: [
+    { name: "Run the live baseline", conclusion: "failure" }, { name: "Run the Claude Code plugin live lane", conclusion: "failure" },
+  ] }) });
+  assert.equal(report.verdict, "FAIL");
+  assert.deepEqual(report.failureCauses.map(({ cause, count, sources }) => [cause, count, sources]), [
+    ["billing", 4, { langgraph: 1, openai: 2, "Claude Code plugin": 1 }],
+    ["unclassified", 2, { codex: 1, "Claude Code plugin": 1 }],
+  ]);
+  assert.match(markdown, /\| billing \| 4 \| openai 2, langgraph 1, Claude Code plugin 1 \| .*top it up \| You have no credits remaining\.<br>Credit balance is too low \|/);
+  assert.match(markdown, /\| unclassified \| 2 \| codex 1, Claude Code plugin 1 \| needs triage \| — \|/);
+  assert.ok(markdown.indexOf("Failures by cause") < markdown.indexOf("Failures and incomplete evidence"));
+  assert.ok(!assembleReport({ identity, evidence: evidence(), metadata: metadata() }).markdown.includes("Failures by cause"));
+});
+
+test("a shared-cast failure is one failure under its cast, and a hook failure is counted with no adapter", () => {
+  const spendingCap = "no reply within 120000ms; the agent reported: 429: Your project has exceeded its monthly spending cap.";
+  const sdk = lane("sdk", [testCase("anthropic + google-adk", {
+    fullName: "behavior.shared > anthropic + google-adk", parent: { type: "suite", name: "behavior.shared" }, state: "failed", errors: [{ message: spendingCap }],
+  })]);
+  sdk.reason = "failed";
+  sdk.modules[0].errors.push({ message: "hook failed: Credit balance is too low" });
+  sdk.modules[0].suites.push({ name: "behavior.shared", fullName: "behavior.shared", errors: [{ message: "beforeAll failed: GatewayTimeoutError" }] });
+  sdk.unhandledErrors.push({ message: "Unhandled rejection: 429 You have no credits remaining." });
+  const { report } = assembleReport({ identity, evidence: { ...evidence(), sdk, matrix: projectLiveRun(sdk) }, metadata: metadata({ conclusion: "failure", steps: [
+    { name: "Run the live baseline", conclusion: "failure" }, { name: "Run the Claude Code plugin live lane", conclusion: "success" },
+  ] }) });
+  assert.deepEqual(report.failureCauses.map(({ cause, count, sources }) => [cause, count, sources]), [
+    ["billing", 3, { "anthropic + google-adk": 1, "(no adapter)": 2 }],
+    ["provider", 1, { "(no adapter)": 1 }],
+  ]);
+});
+
+test("a credential in a failure never reaches the cause table", () => {
+  const key = "sk-ant-abcdEFGH1234567890zzzz";
+  const plugin = lane("plugin", [testCase("connects a session", { state: "failed", errors: [{ message: `Credit balance is too low, ${"x".repeat(121)} ${key} tail` }] })]);
+  plugin.reason = "failed";
+  const { report, markdown } = assembleReport({ identity, evidence: { ...evidence(), plugin }, metadata: metadata({ conclusion: "failure", steps: [
+    { name: "Run the live baseline", conclusion: "success" }, { name: "Run the Claude Code plugin live lane", conclusion: "failure" },
+  ] }) });
+  assert.equal(report.failureCauses[0].cause, "billing");
+  for (const published of [JSON.stringify(report), markdown]) assert.ok(!published.includes(key.slice(0, 8)));
+});
+
 test("first-attempt green requires lane evidence, complete matrix and completed matching metadata", () => {
   const base = evidence();
   assert.equal(assembleReport({ identity, evidence: base, metadata: metadata() }).report.verdict, "PASS");

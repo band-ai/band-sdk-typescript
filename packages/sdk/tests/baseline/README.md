@@ -43,6 +43,9 @@ dispatcher: one sticky comment on the branch's PR, or a commit comment when ther
 
 The comment and job summary share one saved report assembled after the baseline job finishes.
 It leads with failures from both SDK and Claude Code plugin lanes, then actual test counts.
+A red report opens with its failures grouped by cause (`toolkit/failureCause.ts`): `billing` and
+`provider` only where the provider's own error text says so, `unclassified` for everything that
+needs triage. A cause never changes the verdict; add a signature only for wording a run recorded.
 The expandable SDK-only matrix counts cells separately: a shared test can contribute several
 adapter cells. Exclusions are grouped by adapter/reason and distinguish missing required
 coverage from scenario incompatibility. Passing executed tests do not certify a filtered run,
@@ -76,6 +79,7 @@ with `pnpm test:baseline-scorecard-comment` from the repository root.
 | `toolkit/droppableTransport.ts` | An agent transport whose live socket a scenario can drop, as a network failure would. |
 | `toolkit/assert*.ts` | Plain assertion functions. |
 | `toolkit/scorecard.ts`, `scorecardReporter.ts` | The scorecard's shape and grid, and the vitest reporter that fills it. |
+| `toolkit/failureCause.ts` | The cause a failure's error text names, and a run's failures grouped by it for the report. |
 | `scenarios/<category>/*.test.ts` | Scenarios; the category is the first part of the scenario id. |
 | `scenarios/samples/` | Shared scenario pieces: markers, the MCP roster flow, approval dialects, opaque lookup and forecast tools, the exact-tools prompt, the memory and event samples, `readText` for files an agent wrote, and `takeTurn` (say it, wait until processed). |
 

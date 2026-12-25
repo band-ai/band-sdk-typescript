@@ -12,6 +12,7 @@ import { redactDiagnosticText } from "../../support/redactDiagnostics";
 export { TEST_STATE } from "../../support/liveRunReport";
 
 import { ADAPTER_IDS, registry, type AdapterId } from "./adapters";
+import type { ReportedFailure } from "./failureCause";
 import { CAST_SEPARATOR, CATEGORIES, scenarioIdFromModulePath, type AdapterRegistry, type ScenarioId } from "./registry";
 import {
   GENERAL_SCENARIO,
@@ -176,9 +177,9 @@ export function runRows(
   );
 }
 
-/** Reconstructs the reporter boundary so validation uses the identical cell projection. */
-export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry): ScorecardRow[] {
-  const modules: ReportedModule[] = run.modules.map((module) => ({
+/** A stored run as the reporter saw it, so validation and the reporter share one projection. */
+function reportedModules(run: LiveRun): ReportedModule[] {
+  return run.modules.map((module) => ({
     relativeModuleId: module.file,
     errors: () => module.errors,
     children: {
@@ -200,7 +201,30 @@ export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry)
       })),
     },
   }));
-  return runRows(modules, run.unhandledErrors, roster);
+}
+
+/** The cells of a stored run, merged exactly as the reporter wrote them. */
+export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry): ScorecardRow[] {
+  return runRows(reportedModules(run), run.unhandledErrors, roster);
+}
+
+const failedCells = (rows: ScorecardRow[]): ReportedFailure[] =>
+  rows.flatMap(({ adapter, outcome }) => (outcome.status === SCORECARD_STATUS.fail ? [{ source: adapter, error: outcome.error }] : []));
+
+/** A shared-cast test fails a cell per adapter with one error: one failure, under its cast. */
+function testFailure(test: ReportedTest, roster: ScorecardRoster): ReportedFailure[] {
+  const cells = failedCells(scorecardRows(test, roster));
+  const [first] = cells;
+  return first ? [{ source: cells.map((cell) => cell.source).join(CAST_SEPARATOR), error: first.error }] : [];
+}
+
+/** A run's failures before cells merge them: one per failed test, and one per file, suite or run that errored outside a test. */
+export function projectLiveFailures(run: LiveRun, roster: ScorecardRoster = registry): ReportedFailure[] {
+  const modules = reportedModules(run);
+  return [
+    ...modules.flatMap((module) => [...module.children.allTests()].flatMap((test) => testFailure(test, roster))),
+    ...failedCells([...modules.flatMap((module) => errorRows(module)), ...failureRows(GENERAL_SCENARIO, run.unhandledErrors)]),
+  ];
 }
 
 export default class ScorecardReporter implements Reporter {
