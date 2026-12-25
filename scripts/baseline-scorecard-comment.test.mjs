@@ -163,7 +163,7 @@ test("a shared-cast failure is one failure under its cast, and a hook failure is
   ]);
 });
 
-test("a credential in a failure never reaches the cause table, even across the evidence cut", () => {
+test("a credential in a failure never reaches the cause table", () => {
   const key = "sk-ant-abcdEFGH1234567890zzzz";
   const plugin = lane("plugin", [testCase("connects a session", { state: "failed", errors: [{ message: `Credit balance is too low, ${"x".repeat(121)} ${key} tail` }] })]);
   plugin.reason = "failed";

@@ -30,8 +30,8 @@ const SIGNATURES: ReadonlyArray<{ cause: FailureCause; pattern: RegExp }> = [
 ];
 
 const EVIDENCE_MAX_CHARACTERS = 160;
-/** Up to the first full stop that ends a sentence; one inside a URL or a version does not. */
-const SENTENCE = /^.*?\.(?=\s|$)/;
+/** Up to the full stop that ends a sentence, even inside a quoted reply; one in a URL or a version does not. */
+const SENTENCE_END = /^.*?\.(?=["'”]?(?:\s|$))/;
 
 interface Diagnosis {
   cause: FailureCause;
@@ -43,9 +43,10 @@ function diagnose(error: string): Diagnosis {
   for (const { cause, pattern } of SIGNATURES) {
     const match = pattern.exec(error);
     if (match) {
-      const [line = ""] = error.slice(match.index).split("\n");
-      // One sentence: a line may repeat the provider's statement, and each wording is quoted once.
-      const sentence = SENTENCE.exec(line)?.[0] ?? line;
+      const [signature] = match;
+      const [rest = ""] = error.slice(match.index + signature.length).split("\n");
+      // The signature through the end of its sentence, so one statement reads the same however the failure framed it.
+      const sentence = signature + (SENTENCE_END.exec(rest)?.[0] ?? rest);
       // Redacted before the cut: half a credential is no longer recognisable as one.
       return { cause, evidence: redactDiagnosticText(sentence).slice(0, EVIDENCE_MAX_CHARACTERS) };
     }

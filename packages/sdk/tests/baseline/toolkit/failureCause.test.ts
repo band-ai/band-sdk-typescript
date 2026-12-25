@@ -89,6 +89,17 @@ describe("a night's failures grouped by cause", () => {
     ]);
   });
 
+  it("quotes one statement once, whether the agent reported it or posted it as its reply", () => {
+    const cap = "Your project has exceeded its monthly spending cap. Please go to AI Studio to manage it.";
+    const [billing] = groupFailuresByCause([
+      { source: "gemini", error: `no reply within 120000ms; the agent reported: Google API error (429): ${cap}` },
+      { source: "google-adk", error: `no reply within 120000ms; it posted instead: "@[[2863b8f2]] Google API error (429): Your project has exceeded its monthly spending cap."` },
+      { source: "codex", error: "the agent reported: I couldn't complete this request (failed): Quota exceeded. Check your plan and billing details.\nno update in 120000ms" },
+    ]);
+
+    expect(billing?.evidence).toEqual(["monthly spending cap.", "Quota exceeded. Check your plan and billing details."]);
+  });
+
   it("caps a long provider line, and redacts a credential before the cut can split it", () => {
     const key = "sk-ant-abcdEFGH1234567890zzzz";
     const [billing] = groupFailuresByCause([{ source: "plugin", error: `Credit balance is too low, ${"x".repeat(121)} ${key} and more` }]);

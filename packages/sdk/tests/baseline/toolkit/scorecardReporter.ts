@@ -177,9 +177,9 @@ export function runRows(
   );
 }
 
-/** Reconstructs the reporter boundary so validation uses the identical cell projection. */
-export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry): ScorecardRow[] {
-  const modules: ReportedModule[] = run.modules.map((module) => ({
+/** A stored run as the reporter saw it, so validation and the reporter share one projection. */
+function reportedModules(run: LiveRun): ReportedModule[] {
+  return run.modules.map((module) => ({
     relativeModuleId: module.file,
     errors: () => module.errors,
     children: {
@@ -201,24 +201,29 @@ export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry)
       })),
     },
   }));
-  return runRows(modules, run.unhandledErrors, roster);
 }
 
-/**
- * A run's failures, one per failed test or structural error, under the cast it failed for. A shared-cast test fails
- * a cell per adapter but is one failure.
- */
+/** Reconstructs the reporter boundary so validation uses the identical cell projection. */
+export function projectLiveRun(run: LiveRun, roster: ScorecardRoster = registry): ScorecardRow[] {
+  return runRows(reportedModules(run), run.unhandledErrors, roster);
+}
+
+const failedCells = (rows: ScorecardRow[]): ReportedFailure[] =>
+  rows.flatMap(({ adapter, outcome }) => (outcome.status === SCORECARD_STATUS.fail ? [{ source: adapter, error: outcome.error }] : []));
+
+/** A shared-cast test fails a cell per adapter with one error: one failure, under its cast. */
+function testFailure(test: ReportedTest, roster: ScorecardRoster): ReportedFailure[] {
+  const cells = failedCells(scorecardRows(test, roster));
+  const [first] = cells;
+  return first ? [{ source: cells.map((cell) => cell.source).join(CAST_SEPARATOR), error: first.error }] : [];
+}
+
+/** A run's failures before cells merge them: one per failed test, and one per file, suite or run that errored outside a test. */
 export function projectLiveFailures(run: LiveRun, roster: ScorecardRoster = registry): ReportedFailure[] {
-  const failedCells = (part: Pick<LiveRun, "modules" | "unhandledErrors">): ReportedFailure[] =>
-    projectLiveRun({ ...run, ...part }, roster).flatMap(({ adapter, outcome }) =>
-      outcome.status === SCORECARD_STATUS.fail ? [{ source: adapter, error: outcome.error }] : []);
-  const perTest = run.modules.flatMap((module) =>
-    module.tests.map((test) => failedCells({ modules: [{ ...module, errors: [], suites: [], tests: [test] }], unhandledErrors: [] })));
-  const structural = failedCells({ modules: run.modules.map((module) => ({ ...module, tests: [] })), unhandledErrors: run.unhandledErrors });
+  const modules = reportedModules(run);
   return [
-    ...perTest.flatMap(([first, ...rest]) =>
-      first ? [{ source: [first, ...rest].map((cell) => cell.source).join(CAST_SEPARATOR), error: first.error }] : []),
-    ...structural,
+    ...modules.flatMap((module) => [...module.children.allTests()].flatMap((test) => testFailure(test, roster))),
+    ...failedCells([...modules.flatMap((module) => errorRows(module)), ...failureRows(GENERAL_SCENARIO, run.unhandledErrors)]),
   ];
 }
 
