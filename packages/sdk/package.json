@@ -1,6 +1,6 @@
 {
   "name": "@band-ai/sdk",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "Band TypeScript SDK core runtime",
   "license": "MIT",
   "homepage": "https://docs.band.ai",
