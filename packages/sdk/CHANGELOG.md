@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [4.0.2](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.1...sdk-v4.0.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **adapters:** trust the Cursor room workspace; baseline reads the owner's organization ([#499](https://github.com/band-ai/band-sdk-typescript/issues/499)) ([55b6c30](https://github.com/band-ai/band-sdk-typescript/commit/55b6c30568f7c0ebc4321a2c516ed42c18e7ab51))
+
 ## [4.0.1](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.0...sdk-v4.0.1) (2026-12-13)
 
 
