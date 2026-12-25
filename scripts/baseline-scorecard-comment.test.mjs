@@ -118,6 +118,32 @@ test("October 8 renders failed plugin tests before green SDK cells, and separate
   assert.match(markdown, /Nightly acceptance: INCOMPLETE/);
 });
 
+test("a red night leads with its failures grouped by cause, and a cause never turns it green", () => {
+  const noCredits = "expected delivery status \"processed\", but it was failed after 1 attempt(s): 429 You have no credits remaining. Add credits to continue using the API.";
+  const failed = (adapter, scenario, message) => testCase(adapter, {
+    id: `${scenario}-${adapter}`, fullName: `behavior.${scenario} > ${adapter}`, parent: { type: "suite", name: `behavior.${scenario}` }, state: "failed", errors: [{ message }],
+  });
+  const sdk = lane("sdk", [
+    failed("openai", "repliesOnce", noCredits), failed("openai", "remembers", noCredits), failed("langgraph", "repliesOnce", noCredits),
+    failed("codex", "remembers", "reply does not contain \"pineapple\""),
+  ]);
+  sdk.reason = "failed";
+  const plugin = lane("plugin", [testCase("pushes a message", { state: "failed", errors: [{ message: "plugin exited" }] })]);
+  plugin.reason = "failed";
+  const { report, markdown } = assembleReport({ identity, evidence: { sdk, plugin, matrix: projectLiveRun(sdk) }, metadata: metadata({ conclusion: "failure", steps: [
+    { name: "Run the live baseline", conclusion: "failure" }, { name: "Run the Claude Code plugin live lane", conclusion: "failure" },
+  ] }) });
+  assert.equal(report.verdict, "FAIL");
+  assert.deepEqual(report.failureCauses.map(({ cause, count, sources }) => [cause, count, sources]), [
+    ["billing", 3, { langgraph: 1, openai: 2 }],
+    ["unclassified", 2, { codex: 1, "Claude Code plugin": 1 }],
+  ]);
+  assert.match(markdown, /\| billing \| 3 \| openai 2, langgraph 1 \| .*top it up \| You have no credits remaining\./);
+  assert.match(markdown, /\| unclassified \| 2 \| codex 1, Claude Code plugin 1 \| needs triage \| — \|/);
+  assert.ok(markdown.indexOf("Failures by cause") < markdown.indexOf("Failures and incomplete evidence"));
+  assert.ok(!assembleReport({ identity, evidence: evidence(), metadata: metadata() }).markdown.includes("Failures by cause"));
+});
+
 test("first-attempt green requires lane evidence, complete matrix and completed matching metadata", () => {
   const base = evidence();
   assert.equal(assembleReport({ identity, evidence: base, metadata: metadata() }).report.verdict, "PASS");

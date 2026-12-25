@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+
+import { FAILURE_CAUSE, groupFailuresByCause, type FailureCause } from "./failureCause";
+
+/** Failure text as the nightly recorded it, one per provider wording. */
+const OPENAI_NO_CREDITS =
+  'expected delivery status "processed", but it was failed after 1 attempt(s): 429 You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.';
+const GOOGLE_EMPTY_RESPONSE =
+  'round 3: expected delivery status "processed", but it was failed after 1 attempt(s): Internal error: Provider request failed: Google API returned an empty response (finishReason STOP with no content) after 3 attempts\nno update in 120000ms';
+
+const causeOf = (error: string): FailureCause | undefined => groupFailuresByCause([{ source: "adapter", error }])[0]?.cause;
+
+describe("a failure's cause", () => {
+  it.each([
+    OPENAI_NO_CREDITS,
+    "no reply within 120000ms; the agent reported: Claude Code returned an error result: Credit balance is too low",
+    'no reply within 120000ms; it posted instead: "@[[2863b8f2]] Error: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."',
+    "no reply within 120000ms; the agent reported: 429: Your project has exceeded its monthly spending cap. Please go to AI Studio at https://ai.studio/spend to manage your project spend cap.",
+    'no reply within 120000ms; it posted instead: "@[[2863b8f2]] Google API error (429): Your project is temporarily rate-limited to prevent exceeding its monthly spending cap."',
+    'round 0: expected delivery status "processed", but it was failed after 1 attempt(s): I couldn\'t complete this request (failed): Quota exceeded. Check your plan and billing details.',
+  ])("is billing when the provider says the account is out of credit: %s", (error) => {
+    expect(causeOf(error)).toBe(FAILURE_CAUSE.billing);
+  });
+
+  it.each([
+    GOOGLE_EMPTY_RESPONSE,
+    'expected delivery status "processed", but it was failed after 1 attempt(s): 503: The service is currently unavailable.',
+    "no reply within 120000ms; the agent reported: GatewayTimeoutError",
+    "no reply within 120000ms; the agent reported: An error occurred with the LLM request.",
+  ])("is the provider's when the provider reports its own error: %s", (error) => {
+    expect(causeOf(error)).toBe(FAILURE_CAUSE.provider);
+  });
+
+  it.each([
+    "reply does not contain \"pineapple\": expected '@[[2863b8f2]] I do not recall' to contain 'pineapple'",
+    'round 1: expected delivery status "processed", but it was still processing',
+    "no reply within 120000ms; the agent reported: Invalid request: Workspace Trust Required: /tmp/room is not trusted.",
+    'expected delivery status "processed", but it was failed after 1 attempt(s): {"error":{"code":400,"message":"Function call is missing a thought_signature in functionCall parts."}}',
+    "expected { …(13) } to be an instance of UnprocessableEntityError",
+  ])("stays unclassified when no provider blames itself: %s", (error) => {
+    expect(causeOf(error)).toBe(FAILURE_CAUSE.unclassified);
+  });
+});
+
+describe("a night's failures grouped by cause", () => {
+  it("counts each cause once per failure, under the adapter it failed for, and quotes the provider", () => {
+    const groups = groupFailuresByCause([
+      { source: "openai", error: OPENAI_NO_CREDITS },
+      { source: "langgraph", error: OPENAI_NO_CREDITS },
+      { source: "openai", error: OPENAI_NO_CREDITS },
+      { source: "omp-acp", error: GOOGLE_EMPTY_RESPONSE },
+      { source: "codex", error: 'expected delivery status "processed", but it was still processing' },
+    ]);
+
+    expect(groups).toEqual([
+      {
+        cause: FAILURE_CAUSE.billing,
+        count: 3,
+        sources: { openai: 2, langgraph: 1 },
+        evidence: "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.",
+      },
+      {
+        cause: FAILURE_CAUSE.provider,
+        count: 1,
+        sources: { "omp-acp": 1 },
+        evidence: "returned an empty response (finishReason STOP with no content) after 3 attempts",
+      },
+      { cause: FAILURE_CAUSE.unclassified, count: 1, sources: { codex: 1 } },
+    ]);
+  });
+
+  it("has no group for a run with no failure", () => {
+    expect(groupFailuresByCause([])).toEqual([]);
+  });
+});
