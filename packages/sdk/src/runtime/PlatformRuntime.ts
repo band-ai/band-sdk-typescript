@@ -1150,12 +1150,7 @@ export class PlatformRuntime implements AsyncDisposable {
     return false;
   }
 
-  /**
-   * What the turn's message posts settle under: read back after its trigger,
-   * past the room's credited posts. A session's first turn credits the own
-   * posts its history holds, so one an earlier process made is never taken
-   * for this turn's reply.
-   */
+  /** Delivery context for adapters that track acknowledged posts within a turn. */
   private messageDelivery(context: ExecutionContext, input: FrameworkAdapterInput, stopped: AbortSignal): MessageDelivery {
     if (input.isSessionBootstrap) {
       for (const entry of input.history.raw) {

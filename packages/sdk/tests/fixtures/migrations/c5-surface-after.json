@@ -830,6 +830,7 @@
         "ListTasksArgs",
         "MAX_CURSOR_PAGE",
         "MAX_ROOM_HISTORY_PAGE",
+        "MessagePostOptions",
         "PaginatedResponse",
         "PaginationMetadata",
         "PlatformChatMessage",

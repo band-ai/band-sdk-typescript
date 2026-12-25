@@ -39,11 +39,14 @@ export class DeliveryUnknownError extends DeliveryFailedError {
     public readonly publicationId?: string,
     /** The delivery that stands unknown: a reply by default, a keyed operation when its text is supplied. */
     message?: string,
+    public readonly idempotencyKey?: string,
   ) {
     super(cause);
     this.name = "DeliveryUnknownError";
     this.keyed = message !== undefined;
-    this.message = message ?? unknownDeliveryText("reply");
+    this.message = message ?? (publicationId === undefined
+      ? "Message delivery is unknown. Band may already have stored it. Keep this operation unresolved and do not resend it automatically."
+      : unknownDeliveryText("reply"));
   }
 }
 
@@ -61,6 +64,7 @@ export function deliveryUnknownToolError(toolName: string, error: DeliveryUnknow
   return toolExecutionError(toolName, error.message, {
     kind: DeliveryUnknownError.KIND,
     publicationId: error.publicationId,
+    ...(error.idempotencyKey === undefined ? {} : { idempotencyKey: error.idempotencyKey }),
     ...(error.keyed ? { keyed: true } : {}),
   });
 }

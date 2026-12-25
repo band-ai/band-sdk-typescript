@@ -35,6 +35,22 @@ export interface FernMentionRequestItem {
   kind?: string;
 }
 
+// Keep method parameter variance for compatibility with Fern's stricter types.
+type FernMessagePost = {
+  post(
+    chatId: string,
+    request: {
+      message: {
+        content: string;
+        message_type?: string;
+        metadata?: MetadataMap;
+        mentions?: FernMentionRequestItem[];
+      };
+    },
+    options?: Omit<RestRequestOptions, "headers"> & { headers?: Record<string, string | undefined> },
+  ): Promise<unknown>;
+}["post"];
+
 export interface AgentIdentity {
   id: string;
   name: string;
@@ -95,14 +111,13 @@ export interface AgentProfileRestApi {
   getAgentMe(options?: RestRequestOptions): Promise<AgentIdentity>;
 }
 
-/**
- * A message post's options: with `delivery`, a post whose outcome is unknown is
- * read back before any resend. Omits `maxRetries` — delivery owns the attempt
- * budget (`MESSAGE_SEND_MAX_RETRIES`), and each HTTP attempt is made with
- * transport retries disabled.
- */
+/** Options for one message POST and its caller-owned intent. */
 export interface MessagePostOptions extends Omit<RestRequestOptions, "maxRetries"> {
   delivery?: MessageDelivery;
+  /** A canonical UUIDv4 assigned to this deliberate send. */
+  idempotencyKey?: string;
+  /** Retain a previously uncertain intent without posting again. */
+  priorUnknown?: boolean;
 }
 
 /** A chat message as `createChatMessage` and `createChatMessageOnce` post it. A type alias, so it stays assignable to an indexed record. */
@@ -123,7 +138,7 @@ export interface ChatMessagingRestApi {
   createChatMessageOnce?(
     chatId: string,
     message: ChatMessageInput,
-    options?: RestRequestOptions,
+    options?: MessagePostOptions,
   ): Promise<ToolOperationResult>;
   /** Whether `createChatMessageOnce` stands on SDK-controlled transport; an adapter that does not report stands on the method's presence. */
   hasOnceCapability?(): boolean;
@@ -442,18 +457,7 @@ export interface FernBandClientLike {
       request?: { page?: number; page_size?: number; status?: string },
       options?: RestRequestOptions,
     ): Promise<unknown>;
-    createChatMessage(
-      chatId: string,
-      request: {
-        message: {
-          content: string;
-          message_type?: string;
-          metadata?: MetadataMap;
-          mentions?: FernMentionRequestItem[];
-        };
-      },
-      options?: RestRequestOptions,
-    ): Promise<unknown>;
+    createChatMessage: FernMessagePost;
     markMessageProcessing?(
       chatId: string,
       id: string,
@@ -481,18 +485,7 @@ export interface FernBandClientLike {
       request?: { page?: number; page_size?: number; status?: string; cursor?: string; sort_order?: "asc" | "desc"; limit?: number },
       options?: RestRequestOptions,
     ): Promise<unknown>;
-    createAgentChatMessage?(
-      chatId: string,
-      request: {
-        message: {
-          content: string;
-          message_type?: string;
-          metadata?: MetadataMap;
-          mentions?: FernMentionRequestItem[];
-        };
-      },
-      options?: RestRequestOptions,
-    ): Promise<unknown>;
+    createAgentChatMessage?: FernMessagePost;
     markAgentMessageProcessing?(
       chatId: string,
       id: string,
@@ -527,19 +520,11 @@ export interface FernBandClientLike {
       options?: RestRequestOptions,
     ): Promise<unknown>;
   };
+  humanApiMessages?: {
+    sendMyChatMessage?: FernMessagePost;
+  };
   myChatMessages?: {
-    createMyChatMessage(
-      chatId: string,
-      request: {
-        message: {
-          content: string;
-          message_type?: string;
-          metadata?: MetadataMap;
-          mentions?: FernMentionRequestItem[];
-        };
-      },
-      options?: RestRequestOptions,
-    ): Promise<unknown>;
+    createMyChatMessage: FernMessagePost;
   };
   chatRooms?: {
     createChat(

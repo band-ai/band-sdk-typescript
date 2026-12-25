@@ -47,6 +47,7 @@ export interface BandLinkOptions {
   apiKey: string;
   wsUrl?: string;
   restUrl?: string;
+  /** An injected transport owns one-attempt message POSTs, including refusing redirects. */
   restApi?: BandLinkRestApi;
   transport?: StreamingTransport;
   logger?: Logger;

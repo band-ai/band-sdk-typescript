@@ -7,6 +7,7 @@ import {
 } from "../src/runtime/ContactEventHandler";
 import type { ContactEvent, MessageEvent } from "../src/platform/events";
 import type { ContactEventConfig } from "../src/runtime/types";
+import { DeliveryUnknownError } from "../src/core/deliveryFailedError";
 
 function makeRest() {
   return {
@@ -270,6 +271,25 @@ describe("ContactEventHandler", () => {
   });
 
   describe("deduplication", () => {
+    it.each(["callback", "hub_room"] as const)("keeps %s delivery unknown across contact redelivery", async (strategy) => {
+      const unknown = new DeliveryUnknownError(new Error("Lost the response"));
+      const post = vi.fn().mockRejectedValue(unknown);
+      const rest = { ...makeRest(), createChatMessage: post, createChatEvent: post };
+      const handler = new ContactEventHandler({
+        config: {
+          strategy,
+          hubTaskId: "task-1",
+          onEvent: async (_event, tools) => { await tools.sendMessage("hello"); },
+        },
+        rest,
+      });
+      const event = { ...makeContactAdded(), roomId: "room-1" };
+
+      await expect(handler.handle(event)).rejects.toMatchObject({ retryable: false, cause: unknown });
+      await expect(handler.handle(event)).resolves.toBeUndefined();
+      expect(post).toHaveBeenCalledOnce();
+    });
+
     it("skips duplicate events", async () => {
       const rest = makeRest();
       const handler = new ContactEventHandler({

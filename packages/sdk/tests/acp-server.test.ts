@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { AgentFailure } from "@band-ai/band-sdk-core";
 
 import {
@@ -13,6 +13,7 @@ import {
   type AnyMessage,
 } from "@agentclientprotocol/sdk";
 import { FAILURE_EVENT_TYPE, FAILURE_METADATA_KEY } from "../src/contracts/protocols";
+import { DeliveryUnknownError } from "../src/core/deliveryFailedError";
 import { FakeRestApi, FakeTools, makeMessage } from "./testUtils";
 
 describe("ACPServer", () => {
@@ -207,6 +208,49 @@ describe("ACPServer", () => {
       code: RequestError.internalError().code,
       data: new AgentFailure("band", "Band room closed before prompt completed.").toExtensionData(),
     })
+  })
+
+  it("carries unknown delivery over ACP JSON-RPC without reposting the prompt", async () => {
+    const uncertain = new DeliveryUnknownError(new Error("Authorization: Bearer synthetic-secret"))
+    const post = vi.fn(async () => { throw uncertain })
+    const adapter = new BandACPServerAdapter({
+      bandRest: new FakeRestApi({
+        createChat: async () => ({ id: "room-1" }),
+        createChatMessage: post,
+        listChatParticipants: async () => [
+          { id: "peer-1", name: "Peer", type: "Agent", handle: "peer" },
+        ],
+      }, { id: "agent-1", name: "Band Agent", description: null }),
+    })
+    await adapter.onStarted("Band Agent", "ACP server")
+
+    let closeToAgent!: () => void
+    let closeToClient!: () => void
+    const toAgent = new TransformStream<Uint8Array, Uint8Array>({
+      start: (controller) => { closeToAgent = () => controller.terminate() },
+    })
+    const toClient = new TransformStream<Uint8Array, Uint8Array>({
+      start: (controller) => { closeToClient = () => controller.terminate() },
+    })
+    const agent = await new ACPServer(adapter).connectStream(ndJsonStream(toClient.writable, toAgent.readable))
+    const client = new ClientSideConnection(() => ({
+      requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+      sessionUpdate: async () => {},
+    }), ndJsonStream(toAgent.writable, toClient.readable))
+    onTestFinished(async () => {
+      closeToAgent()
+      closeToClient()
+      await Promise.all([agent.closed, client.closed])
+    })
+    await client.initialize({ protocolVersion: 1, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: "/workspace", mcpServers: [] })
+
+    await expect(client.prompt({ sessionId, prompt: [{ type: "text", text: "Hello" }] }))
+      .rejects.toMatchObject({
+        code: RequestError.internalError().code,
+        data: new AgentFailure("band", uncertain.message, "delivery_unknown").toExtensionData(),
+      })
+    expect(post).toHaveBeenCalledTimes(1)
   })
 
   it("rejects a prompt while its readable error update is stalled on the ACP transport", async () => {
