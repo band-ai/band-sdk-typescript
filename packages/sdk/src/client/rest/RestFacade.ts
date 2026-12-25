@@ -29,6 +29,7 @@ import type {
   AgentIdentity,
   ChatMessageInput,
   ChatParticipant,
+  ParticipantListOptions,
   ChatRoom,
   CreateChatRequest,
   MessagePostOptions,
@@ -201,7 +202,7 @@ export class RestFacade implements RestApi {
 
   public async listChatParticipants(
     chatId: string,
-    options?: RestRequestOptions,
+    options?: ParticipantListOptions,
   ): Promise<ChatParticipant[]> {
     return this.forward(
       "listChatParticipants",

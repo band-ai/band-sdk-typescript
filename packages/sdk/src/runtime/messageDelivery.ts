@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { MessageDelivery } from "../client/rest/messageDelivery";
+import { usesEveryone } from "../contracts/everyone";
 import type { MentionInput } from "../contracts/dtos";
 import {
   createToolExecutorError,
@@ -120,11 +121,12 @@ function coalesceSendMessage(
   const admit = <R>(
     content: unknown,
     mentions: unknown,
+    everyone: boolean,
     call: () => Promise<R>,
     /** The tool door retains its successes and joins every standing send; the send door joins only one in flight or unknown. */
     door: "tool" | "send",
   ): Promise<R> => {
-    const key = coalesceKey(content, mentions);
+    const key = coalesceKey(content, mentions, everyone);
     const standing = sends.get(key);
     if (standing && (door === "tool" || standing.outcome !== "done")) {
       return standing.promise as Promise<R>;
@@ -158,19 +160,26 @@ function coalesceSendMessage(
     executeToolCall: (toolName, args) => {
       if (toolName !== SEND_MESSAGE_TOOL_NAME || carriesOperationIdArg(args)) return execute(toolName, args);
       // A joined send-door call rejects; model/MCP callers read a result.
-      return admit(args.content, args.mentions, () => execute(toolName, args), "tool").catch(
+      return admit(args.content, args.mentions, false, () => execute(toolName, args), "tool").catch(
         (error: unknown) => toolErrorResult(toolName, error),
       );
     },
-    sendMessage: (content, mentions, options) =>
-      carriesOperationIdOption(options) ? sendMessage(content, mentions, options) : admit(content, mentions, () => sendMessage(content, mentions), "send").then((result) => {
+    sendMessage: async (content, mentions, options) => {
+      if (carriesOperationIdOption(options)) return sendMessage(content, mentions, options);
+      const everyone = usesEveryone(options?.everyone, mentions);
+      // A refused audience must not join an otherwise identical legacy call.
+      if (options?.everyone === false && (mentions?.length ?? 0) === 0) {
+        throw new ValidationError("Mention at least one participant, or set everyone.");
+      }
+      return admit(content, mentions, everyone, () => sendMessage(content, mentions, options), "send").then((result) => {
         // A joined tool-door call resolves its failure; a reply must never take it for a post.
         if (isDeliveryUnknownOutput(result)) {
           throw new DeliveryUnknownError(result, deliveryUnknownPublicationId(result));
         }
         if (isFailedToolOutput(result)) throw new DeliveryFailedError(result);
         return result;
-      }),
+      });
+    },
   };
 }
 
@@ -179,8 +188,8 @@ function coalesceSendMessage(
  * shape. An object mention keys by its handle, else its id; a display name is
  * not unique, so it keys only a mention with neither.
  */
-function coalesceKey(content: unknown, mentions: unknown): string {
-  return JSON.stringify([content, coalesceMentionTokens(mentions)]);
+function coalesceKey(content: unknown, mentions: unknown, everyone: boolean): string {
+  return JSON.stringify(everyone ? [content, { everyone }] : [content, coalesceMentionTokens(mentions)]);
 }
 
 function coalesceMentionTokens(mentions: unknown): string[] {

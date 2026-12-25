@@ -113,11 +113,19 @@ export function operationFingerprint(input: {
   content?: string;
   reason?: string;
   mentions?: readonly string[];
+  everyone?: boolean;
 }): string {
   const payload = input.kind === "send" ? { content: input.content ?? "" } : { reason: input.reason ?? "" };
   // Key order is part of the hash: version, kind, payload, mentions.
   return sha256Hex(
-    JSON.stringify({ v: FINGERPRINT_VERSION, kind: input.kind, ...payload, mentions: canonicalMentions(input.mentions ?? []) }),
+    JSON.stringify({
+      v: FINGERPRINT_VERSION,
+      kind: input.kind,
+      ...payload,
+      mentions: canonicalMentions(input.mentions ?? []),
+      // The named layout is durable. Everyone occupies a separate field, not a mention token.
+      ...(input.everyone === true ? { everyone: true } : {}),
+    }),
   );
 }
 

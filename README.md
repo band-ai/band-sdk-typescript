@@ -605,6 +605,21 @@ failed, as ToolNode reports it. Graphs passed as `graph` or `graphFactory`,
 and agents that run their own loop (Letta's server, Claude SDK, Codex, ACP,
 OpenCode), keep their own control flow.
 
+### Address everyone from the typed SDK
+
+Call `tools.sendMessage("The handoff is ready.", [], { everyone: true })` from
+an authenticated room context. The SDK reads the full room roster and turns
+each other person's or agent's ID into an ordinary mention. Use an empty or
+omitted mentions list with `everyone: true`. A handle named `everyone` or
+`all` sends only to that handle. The SDK refuses Everyone if it cannot verify
+the sender and the roster, or if nobody else is in the room.
+
+Pass `{ everyone: true, operationId: "handoff-42" }` in journal-backed turns
+to keep the original recipient snapshot and replay the recorded outcome.
+A later joiner can receive a new submission with a new operation ID.
+Without a key, a later call expands the current roster. Notices and contact
+callbacks keep their existing audiences.
+
 ### Keyed operations (`operation_id`)
 
 A caller that passes `operation_id` (a string) to `band_send_message` or

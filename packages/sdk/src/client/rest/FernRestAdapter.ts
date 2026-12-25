@@ -1,4 +1,5 @@
-import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NO_CONTENT, HTTP_UNPROCESSABLE, RoomExecutionStoppedError, UnsupportedFeatureError } from "../../core/errors";
+import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NO_CONTENT, HTTP_UNPROCESSABLE, RoomExecutionStoppedError, UnsupportedFeatureError, ValidationError } from "../../core/errors";
+import { UNVERIFIED_PARTICIPANTS } from "../../contracts/everyone";
 import { resolveLogger, type Logger } from "../../core/logger";
 import { asNullableString, asOptionalRecord, asString } from "../../adapters/shared/coercion";
 import type {
@@ -44,6 +45,7 @@ import type {
   AgentIdentity,
   ChatMessageInput,
   ChatParticipant,
+  ParticipantListOptions,
   ChatRoom,
   CreateChatRequest,
   MessagePostOptions,
@@ -249,8 +251,22 @@ function isChatParticipant(value: unknown): value is ChatParticipant {
     && (record.handle === undefined || record.handle === null || typeof record.handle === "string");
 }
 
-function normalizeChatParticipantsResponse(response: unknown): ChatParticipant[] {
+function normalizeChatParticipantsResponse(response: unknown, requireComplete?: boolean): ChatParticipant[] {
   const payload = extractEnvelopeData(response);
+  if (requireComplete) {
+    const meta = extractEnvelopeMetadata(response);
+    if (!Array.isArray(payload) || !payload.every(isChatParticipant)
+      || asMetadataMap(response)?.complete === false
+      || meta?.complete === false
+      || (meta?.has_more != null && meta.has_more !== false)
+      || meta?.next_cursor != null
+      || (meta?.page != null && meta.page !== 1)
+      || (meta?.total_pages != null && meta.total_pages !== 1)
+      || (meta?.total_count != null && meta.total_count !== payload.length)) {
+      throw new ValidationError(UNVERIFIED_PARTICIPANTS);
+    }
+    return payload;
+  }
   return Array.isArray(payload) ? payload.filter(isChatParticipant) : [];
 }
 
@@ -792,13 +808,15 @@ export class FernRestAdapter implements RestApi {
 
   public async listChatParticipants(
     chatId: string,
-    options?: RestRequestOptions,
+    options: ParticipantListOptions = {},
   ): Promise<ChatParticipant[]> {
-    const requestOptions = mergeOptions(options);
+    const { requireComplete, ...transportOptions } = options;
+    const requestOptions = mergeOptions(transportOptions);
     const listChatParticipantsApi = this.client.chatParticipants?.listChatParticipants?.bind(this.client.chatParticipants);
     if (listChatParticipantsApi) {
       return normalizeChatParticipantsResponse(
         await listChatParticipantsApi(chatId, {}, requestOptions),
+        requireComplete,
       );
     }
 
@@ -809,6 +827,7 @@ export class FernRestAdapter implements RestApi {
 
     return normalizeChatParticipantsResponse(
       await listAgentChatParticipantsApi(chatId, requestOptions),
+      requireComplete,
     );
   }
 
