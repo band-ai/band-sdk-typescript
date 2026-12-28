@@ -3,13 +3,13 @@
  * a failing revision A, a fixed revision B with A's stale results, then B's own.
  *
  * Run from packages/sdk, with both agents running:
- *   pnpm exec tsx examples/trueforge/demo.ts
+ *   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/demo.ts
  */
 import { BandClient } from "@band-ai/rest-client";
 
-import { deriveDefaultRestUrl, isDirectExecution, loadAgentConfig } from "../../src/index";
-import { DEFAULT_WS_URL } from "../../src/platform/BandLink";
-import { print, requireEnv, ROLES } from "./config";
+import { isDirectExecution, loadAgentConfig } from "../../src/index";
+import { stripLeadingMentions } from "../../src/runtime/formatters";
+import { bandPlatform, print, requireEnv, ROLES } from "./config";
 import { followRoom, type RoomAccess, type RoomMessage, type RoomTranscript } from "./roomTranscript";
 import { loadRevision, REQUEST, type Revision } from "./sample/change";
 
@@ -81,7 +81,7 @@ export async function openDemoRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, i
   const members = async () => (await band.humanApiParticipants.listMyChatParticipants(roomId)).data;
   const implementer = (await members()).find(({ id }) => id === implementerId);
   if (!implementer) throw new Error("The implementer did not join the room");
-  const followed = await followRoom({ restUrl, wsUrl, userApiKey }, roomId);
+  const followed = await followRoom({ restUrl, wsUrl, userApiKey }, roomId, printMessage);
   return {
     ...followed,
     roomId,
@@ -96,16 +96,17 @@ export async function openDemoRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, i
   };
 }
 
+/** The message's first line, so a wait shows what the agents say meanwhile. */
+function printMessage({ senderName, content }: RoomMessage): void {
+  print(`    ${senderName ?? "someone"}: ${stripLeadingMentions(content).split("\n", 1)[0]}`);
+}
+
 if (isDirectExecution(import.meta.url)) {
   const configPath = process.env.BAND_AGENT_CONFIG;
   const implementerId = loadAgentConfig(ROLES.implementer.configKey, configPath).agentId;
   const reviewerId = loadAgentConfig(ROLES.reviewer.configKey, configPath).agentId;
-  const wsUrl = process.env.BAND_WS_URL ?? DEFAULT_WS_URL;
-  const restUrl = process.env.BAND_REST_URL ?? deriveDefaultRestUrl(wsUrl);
-  await using room = await openDemoRoom(
-    { restUrl, wsUrl, userApiKey: requireEnv("BAND_API_KEY_USER") },
-    implementerId,
-  );
-  print(`Room ${room.roomId}`);
+  await using room = await openDemoRoom({ ...bandPlatform(), userApiKey: requireEnv("BAND_API_KEY_USER") }, implementerId);
+  print(`Room ${room.roomId}. Its messages are indented below; each check prints "ok".`);
   await runDemo(room, { implementerId, reviewerId });
+  print("Every check passed.");
 }

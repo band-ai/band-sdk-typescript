@@ -4,6 +4,7 @@ import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixCh
 
 export interface RoomMessage {
   readonly senderId: string;
+  readonly senderName?: string | null;
   readonly content: string;
   /** The ids of everyone it mentions. */
   readonly mentions: readonly string[];
@@ -26,7 +27,11 @@ export class RoomTranscript {
   public messages: readonly RoomMessage[] = [];
   private change = Promise.withResolvers<void>();
 
-  public constructor(private readonly readStored: () => Promise<readonly RoomMessage[]>) {}
+  public constructor(
+    private readonly readStored: () => Promise<readonly RoomMessage[]>,
+    /** Given each message once, in order. */
+    private readonly onMessage: (message: RoomMessage) => void = () => undefined,
+  ) {}
 
   /** Wakes whoever waits for a message, to read the room again. */
   public readonly changed = (): void => {
@@ -43,7 +48,9 @@ export class RoomTranscript {
     for (;;) {
       // Taken before the read, so a change during it is not missed.
       const change = this.change.promise;
+      const known = this.messages.length;
       this.messages = await Promise.race([this.readStored(), expired]);
+      this.messages.slice(known).forEach(this.onMessage);
       const found = this.messages.slice(from).find(matches);
       if (found) return found;
       await Promise.race([change, expired]);
@@ -56,12 +63,12 @@ export class RoomTranscript {
 }
 
 /** Follows a room as its owner sees it, until disposed. */
-export async function followRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, roomId: string): Promise<{ transcript: RoomTranscript } & AsyncDisposable> {
+export async function followRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, roomId: string, onMessage?: (message: RoomMessage) => void): Promise<{ transcript: RoomTranscript } & AsyncDisposable> {
   const band = new BandClient({ baseUrl: restUrl, apiKey: userApiKey });
   const transcript = new RoomTranscript(async () => {
     const { data } = await band.humanApiMessages.listMyChatMessages(roomId, { message_type: "text", limit: MAX_MESSAGES });
-    return data.map(({ sender_id, content, metadata }) => ({ senderId: sender_id, content, mentions: mentionIds(metadata) })).reverse();
-  });
+    return data.map(({ sender_id, sender_name, content, metadata }) => ({ senderId: sender_id, senderName: sender_name, content, mentions: mentionIds(metadata) })).reverse();
+  }, onMessage);
   const transport = new PhoenixChannelsTransport({ wsUrl, apiKey: userApiKey });
   transport.onReconnected(transcript.changed);
   transport.onTopicRejoined(transcript.changed);

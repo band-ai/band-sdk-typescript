@@ -2,13 +2,13 @@
  * Runs the implementer and the reviewer, two saved TrueForge agents, in Band.
  *
  * Run from packages/sdk:
- *   pnpm exec tsx examples/trueforge/agents.ts
+ *   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/agents.ts
  */
 import { readFile } from "node:fs/promises";
 
 import { Agent, TrueForgeAdapter, isDirectExecution, loadAgentConfig } from "../../src/index";
-import { ConsoleLogger, type Logger } from "../../src/core";
-import { requireEnv, ROLES, trueForgeName, type Role } from "./config";
+import type { Logger } from "../../src/core";
+import { bandPlatform, exampleLogger, print, requireEnv, ROLES, trueForgeName, type Role } from "./config";
 
 export interface TrueForgeAgentOptions {
   baseUrl: string;
@@ -41,18 +41,34 @@ export function createTrueForgeAgent(role: Role, config: ReturnType<typeof loadA
   });
 }
 
+/** Prints what the agent does, one line an event. */
+function printActivity(role: Role, agent: Agent): void {
+  agent.observe((event) => {
+    if (event.type === "link.connected") print(`${role}: connected to Band`);
+    if (event.type === "link.disconnected") print(`${role}: disconnected from Band (${event.reason})`);
+    if (event.type === "turn.started") print(`${role}: working on a message in room ${event.roomId}`);
+    if (event.type === "turn.completed") print(`${role}: done`);
+    if (event.type === "turn.failed") print(`${role}: failed: ${event.error}`);
+  });
+}
+
 if (isDirectExecution(import.meta.url)) {
   const baseUrl = requireEnv("TRUEFORGE_BASE_URL");
-  const agents = (Object.keys(ROLES) as Role[]).map((role) =>
-    createTrueForgeAgent(role, loadAgentConfig(ROLES[role].configKey, process.env.BAND_AGENT_CONFIG), {
+  const logger = exampleLogger();
+  const agents = (Object.keys(ROLES) as Role[]).map((role) => {
+    const saved = loadAgentConfig(ROLES[role].configKey, process.env.BAND_AGENT_CONFIG);
+    const config = saved.wsUrl || saved.restUrl ? saved : { ...saved, ...bandPlatform() };
+    const agent = createTrueForgeAgent(role, config, {
       baseUrl,
       mcpToken: requireEnv(ROLES[role].tokenVariable),
       mcpHost: process.env.BAND_MCP_HOST,
       tokenFile: process.env.TRUEFORGE_TOKEN_FILE,
       journalDir: process.env.BAND_JOURNAL_DIR,
       withTasks: process.env.BAND_TASKS === "true",
-      logger: new ConsoleLogger(),
-    }),
-  );
+      logger,
+    });
+    printActivity(role, agent);
+    return agent;
+  });
   await Promise.all(agents.map((agent) => agent.run()));
 }

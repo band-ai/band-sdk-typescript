@@ -5,8 +5,8 @@ coverage
 .git
 .github
 *.sqlite
-.env
-.env.*
+**/.env
+**/.env.*
 **/agent_config.yaml
 !.env.local.example
 agent_config.yaml

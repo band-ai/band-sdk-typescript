@@ -3,7 +3,7 @@
  * Safe to run again: it updates what it created before.
  *
  * Run from packages/sdk:
- *   pnpm exec tsx examples/trueforge/setup.ts
+ *   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/setup.ts
  */
 import { readFile } from "node:fs/promises";
 

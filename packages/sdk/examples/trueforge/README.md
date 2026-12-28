@@ -18,18 +18,18 @@ Band  <── WebSocket + REST ──  band-trueforge (one pod)  ── API ─�
 
 ## What you need
 
+- Node 22.14 or later, and pnpm.
 - Hosted TrueForge 0.191 (`STANDALONE=false`) with shared PostgreSQL and Redis, and a model configured in it.
-- Two Band agents, one with `reviewer` in its name. The reviewer must be someone the implementer may invite.
-- For the demo, a Band user API key.
-- On EKS: Helm, a namespace shared with TrueForge, encrypted pod traffic, an enforced NetworkPolicy (on the VPC CNI, turn on its network policy support), and a storage class backed by a volume with file locks, such as EBS.
+- Two agents created in Band, each with its id and API key. Put `reviewer` in the reviewer's name: the implementer finds it by that.
+- Your own Band API key, for the demo. It plays the requester.
 
 Keep these TrueForge sessions for Band. The adapter refuses to start a turn while one that it did not start is running, and cancelling always acts on a session's latest turn.
 
-## Set up
+## Try it on your machine
 
-All commands run from `packages/sdk/`, and need `TRUEFORGE_BASE_URL`.
+Run everything from `packages/sdk/`, after `pnpm install` at the repository root.
 
-1. **Band credentials.** Write `agent_config.yaml`:
+1. **Say which Band agents to run**, in `agent_config.yaml`:
 
    ```yaml
    trueforge_implementer:
@@ -40,59 +40,81 @@ All commands run from `packages/sdk/`, and need `TRUEFORGE_BASE_URL`.
      api_key: "<reviewer api key>"
    ```
 
-2. **Connector secrets.** Choose one random secret per agent and export them as `IMPLEMENTER_MCP_TOKEN` and `REVIEWER_MCP_TOKEN`. `openssl rand -hex 32` makes one.
-
-3. **TrueForge login.** The adapter sends the token of the user who will own the sessions. Only that user can approve or answer a paused turn. Login tokens expire, so keep the current one in a file, which is read again on every request, and have your identity tooling renew it for the same user. Skip this only where TrueForge runs without login.
-
-4. **Outbound policy.** If TrueForge restricts outbound URLs, allow the Band Service in its own values:
-
-   ```yaml
-   networkPolicy:
-     enabled: true
-     outbound:
-       allowedHosts: ["band-trueforge"]
-   ```
-
-5. **Connectors and saved agents.** Run once as a TrueForge administrator, and again after changing an instruction. The agents must be visible to the user from step 3:
+2. **Fill in the settings.** Every command below reads this file, and its comments explain each setting. Git ignores both files.
 
    ```bash
-   TRUEFORGE_TOKEN=... TRUEFORGE_MODEL=provider/model pnpm exec tsx examples/trueforge/setup.ts
+   cp examples/trueforge/.env.example examples/trueforge/.env
    ```
 
-   The connectors point at `http://band-trueforge:8788/mcp` and `:8789/mcp`. Set `BAND_MCP_URL` for another host. TrueForge can only list a connector's tools during a turn, so its connector page shows an error for these two.
+3. **Save the two agents in TrueForge.** Run it again after changing a setting or an instruction:
 
-   Band's tools run without approval. Set `APPROVE_INVITES=true` to have the owner approve every invitation.
+   ```bash
+   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/setup.ts
+   ```
 
-## Run locally
+4. **Start the agents**, and leave them running. Each prints `connected to Band`:
 
-```bash
-TRUEFORGE_TOKEN_FILE=/path/to/token pnpm exec tsx examples/trueforge/agents.ts
-```
+   ```bash
+   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/agents.ts
+   ```
 
-TrueForge must be able to reach this process. If it runs in a container, set `BAND_MCP_HOST=0.0.0.0` and run `setup.ts` with `BAND_MCP_URL=http://host.docker.internal`.
+5. **Run the demo** in a second terminal. It takes about a minute:
+
+   ```bash
+   pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/demo.ts
+   ```
+
+The demo creates a room holding only the implementer, shows what is said there, and prints one `ok` line per check:
+
+1. The implementer invites the reviewer, and revision A, whose tests fail, gets `CHANGES REQUESTED`.
+2. Revision B comes with A's results, so it is `BLOCKED`.
+3. B with its own results gets the only `APPROVED`.
+
+It ends with `Every check passed.` The verdict is advice. Merging and releasing stay with your own systems. The room stays in Band for you to read.
+
+**To see an approval**, set `APPROVE_INVITES=true` in `.env`, run steps 3 and 5 again, and approve the invitation in TrueForge when the demo shows `[TrueForge] Paused`. It waits up to 15 minutes.
 
 ## Deploy to EKS
 
-Build and push the image from the repository root:
+You also need Helm, a namespace shared with TrueForge, encrypted pod traffic, an enforced NetworkPolicy (on the VPC CNI, turn on its network policy support), and a storage class backed by a volume with file locks, such as EBS.
+
+**TrueForge login.** The agents send the token of the user who will own the sessions. Only that user can approve or answer a paused turn. Login tokens expire, so have your identity tooling keep the `trueforge-login` Secret below current for the same user. The agents read it again on every request. Where TrueForge runs without login, skip that Secret and set `trueforge.tokenSecretName: ""` in `values-band.yaml`.
+
+**Band platform.** The deployed agents use `app.band.ai`. For another platform, add `ws_url` and `rest_url` to both sections of `agent_config.yaml`.
+
+**Outbound policy.** If TrueForge restricts outbound URLs, allow the Band Service in its own values:
+
+```yaml
+networkPolicy:
+  enabled: true
+  outbound:
+    allowedHosts: ["band-trueforge"]
+```
+
+**Saved agents.** In `.env`, remove `BAND_MCP_URL` and `BAND_MCP_HOST`, point `TRUEFORGE_BASE_URL` at this TrueForge (a port-forward works), and set `TRUEFORGE_TOKEN` to an administrator's token. Then run `setup.ts` as in step 3 above. The agents must be visible to the sessions' owner. TrueForge can only list a connector's tools during a turn, so its connector page shows an error for these two.
+
+**Image.** Build and push it from the repository root:
 
 ```bash
 docker build --platform linux/amd64 -f packages/sdk/examples/trueforge/Dockerfile -t "$IMAGE" . && docker push "$IMAGE"
 ```
 
-From `packages/sdk/examples/trueforge/`, set `NS` to TrueForge's namespace, fill in `values-band.yaml`, and create the Secrets:
+**Secrets.** Do the rest from `packages/sdk/examples/trueforge/`. Set `NS` to TrueForge's namespace, fill in `values-band.yaml`, and create the Secrets:
 
 ```bash
+set -a; . ./.env; set +a
 kubectl -n "$NS" create secret generic band-agents --from-file=agent_config.yaml=../../agent_config.yaml
 kubectl -n "$NS" create secret generic band-connectors --from-literal=implementer="$IMPLEMENTER_MCP_TOKEN" --from-literal=reviewer="$REVIEWER_MCP_TOKEN"
 kubectl -n "$NS" create secret generic trueforge-login --from-file=token=/path/to/token
 ```
 
-Then check and install:
+**Install.** Check first, and install once that passes:
 
 ```bash
-set -e
-helm template band-trueforge ./chart -n "$NS" -f values-band.yaml > band.yaml
-kubectl -n "$NS" apply --dry-run=server -f band.yaml
+helm template band-trueforge ./chart -n "$NS" -f values-band.yaml | kubectl -n "$NS" apply --dry-run=server -f -
+```
+
+```bash
 helm upgrade --install band-trueforge ./chart -n "$NS" -f values-band.yaml --wait
 kubectl -n "$NS" rollout status deployment/band-trueforge --timeout=120s
 kubectl -n "$NS" get service,networkpolicy band-trueforge
@@ -113,27 +135,26 @@ Band runs one replica and is replaced, never doubled, on an upgrade: each agent 
 
    The last command must print `refused` twice. If it prints `200`, the cluster does not enforce NetworkPolicy.
 
-2. **Handoff.** Run the demo from `packages/sdk/`:
+2. **Handoff.** Run the demo from `packages/sdk/`, as in step 5 of [Try it on your machine](#try-it-on-your-machine).
 
-   ```bash
-   BAND_API_KEY_USER=... pnpm exec tsx examples/trueforge/demo.ts
-   ```
-
-   It creates a room holding only the implementer and prints one `ok` line per check: the implementer invites the reviewer; revision A, whose tests fail, gets changes requested; revision B with A's results is blocked; B with its own results gets the only approval. The verdict is advice. Merging and releasing stay with your own systems.
-
-3. **Approval on another replica.** Run `setup.ts` again with `APPROVE_INVITES=true` and repeat the demo. The room is told what the turn waits for. Find the server running it in the TrueForge logs, forward a port to a different one with `kubectl -n "$NS" port-forward pod/<other-trueforge-pod> 8790`, and approve there as the sessions' owner. The demo waits up to 15 minutes for each step.
+3. **Approval on another replica.** Set `APPROVE_INVITES=true`, run `setup.ts` again and repeat the demo. When it shows `[TrueForge] Paused`, find the server running it in the TrueForge logs, forward a port to a different one with `kubectl -n "$NS" port-forward pod/<other-trueforge-pod> 8790`, and approve there as the sessions' owner.
 
 4. **Restarts.** While an agent works, run `kubectl -n "$NS" rollout restart deployment/band-trueforge`. The new pod picks the same turn up and the room gets one reply. Scale TrueForge up and down and repeat the demo.
 
 ## When something goes wrong
 
+If the demo keeps waiting, look at the terminal running `agents.ts`: a failed turn is printed there. On your machine, `LOG_LEVEL=debug` in `.env` shows everything the agents do.
+
 | The room or log says | Meaning |
 |---|---|
+| `Set TRUEFORGE_MODEL`, or another name | That setting is missing from `.env`. |
+| `connect ECONNREFUSED` or `fetch failed` in the room | TrueForge cannot reach the agents. Check `BAND_MCP_URL` and `BAND_MCP_HOST`, then run `setup.ts` again and restart `agents.ts`. |
+| The implementer finds no reviewer | The reviewer's name lacks `reviewer`, or the implementer may not invite it. |
 | `Paused, waiting for ...` | The sessions' owner must answer in TrueForge within 30 minutes, or the turn is cancelled. Band never approves. |
 | `stopped making progress` | No new event for 150 seconds, such as when the server running the turn died. The turn was cancelled. Its tools may still have taken effect. |
 | `could not be confirmed` | The cancellation was not confirmed. The turn may still run, but Band's tools refuse it. The next message ends it first. |
 | `was not run again` | The turn failed while Band was away and may have acted. Read it in TrueForge, then send a new message. |
-| `mcp_server.request_refused` in the log | A tool call came from a turn Band is not waiting on, or the connector's name differs from `mcp.connector`. |
+| `mcp_server.request_refused` in the log | A tool call came from a turn Band is not waiting on, or its connector is not the one `setup.ts` registered. |
 
 A paused turn that resumes after both its server and Band were replaced can no longer use Band's tools: TrueForge does not store the header that identifies it. Its closing text still reaches the room.
 
