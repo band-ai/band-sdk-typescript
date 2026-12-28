@@ -1,6 +1,14 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-/** Generates a fresh per-backend bearer token for a loopback MCP server. */
+export const LOOPBACK_HOST = "127.0.0.1";
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([LOOPBACK_HOST, "::1", "localhost"]);
+
+/** Whether only this machine can reach a server listening on `host`. */
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host);
+}
+
+/** Generates a fresh per-backend bearer token for an MCP server. */
 export function generateAuthToken(): string {
   return randomBytes(32).toString("hex");
 }

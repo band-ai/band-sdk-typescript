@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "band.labels" . | nindent 4 }}
+spec:
+  # One process holds each agent's connection to Band, so there is never a second one, also during an upgrade.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "band.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "band.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # Longer than the agents' own 30-second shutdown.
+      terminationGracePeriodSeconds: 45
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: band
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: TRUEFORGE_BASE_URL
+              value: {{ required "trueforge.baseUrl is required" .Values.trueforge.baseUrl | quote }}
+            - name: BAND_MCP_HOST
+              value: "0.0.0.0"
+            - name: BAND_AGENT_CONFIG
+              value: /etc/band/agent_config.yaml
+            - name: BAND_JOURNAL_DIR
+              value: /var/lib/band/journal
+            - name: BAND_TASKS
+              value: {{ .Values.band.tasks | quote }}
+            {{- if .Values.trueforge.tokenSecretName }}
+            - name: TRUEFORGE_TOKEN_FILE
+              value: /etc/trueforge/token
+            {{- end }}
+            {{- range $role := list "implementer" "reviewer" }}
+            - name: {{ upper $role }}_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "band.connectorSecretName is required" $.Values.band.connectorSecretName }}
+                  key: {{ $role }}
+            {{- end }}
+          ports:
+            # As agents.ts listens on them and setup.ts registers them.
+            - { name: implementer, containerPort: 8788 }
+            - { name: reviewer, containerPort: 8789 }
+          # Both agents must be up; one probe checks one port.
+          startupProbe:
+            httpGet: { path: /healthz, port: implementer }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz, port: reviewer }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: implementer }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: agent-config, mountPath: /etc/band, readOnly: true }
+            - { name: journal, mountPath: /var/lib/band }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.trueforge.tokenSecretName }}
+            - { name: trueforge-token, mountPath: /etc/trueforge, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: agent-config
+          secret:
+            secretName: {{ required "band.agentConfigSecretName is required" .Values.band.agentConfigSecretName }}
+        - name: journal
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-journal
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.trueforge.tokenSecretName }}
+        - name: trueforge-token
+          secret:
+            secretName: {{ .Values.trueforge.tokenSecretName }}
+        {{- end }}

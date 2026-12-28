@@ -110,6 +110,9 @@ importers:
       '@opencode-ai/sdk':
         specifier: ^1.19.6
         version: 1.19.6
+      '@truefoundry/trueforge-sdk':
+        specifier: 0.191.0
+        version: 0.191.0
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -1994,6 +1997,10 @@ packages:
   '@tootallnate/once@3.0.1':
     resolution: {integrity: sha512-VyMVKRrpHTT8PnotUeV8L/mDaMwD5DaAKCFLP73zAqAtvF0FCqky+Ki7BYbFCYQmqFyTe9316Ed5zS70QUR9eg==}
     engines: {node: '>= 10'}
+
+  '@truefoundry/trueforge-sdk@0.191.0':
+    resolution: {integrity: sha512-r0bfqFwp7y/xwrkzr/z0RJPEDDUhqjX1oC4Jvu/jHVKeSO6mSzrlIMIgp6V03Gt3d9q2k4SDAl+af2QKiCQGSw==}
+    engines: {node: '>=22'}
 
   '@trycua/cua-driver-darwin-arm64@0.22.2':
     resolution: {integrity: sha512-ASIEVbV/sytYQNuDWyFM91LjIhrU+E7AoeIyJaNZ418hriwcdhIDLFlBB86eH1uTOEP915jQi5OAXFb6AiCIYw==}
@@ -6657,6 +6664,8 @@ snapshots:
   '@tokenizer/token@0.3.0': {}
 
   '@tootallnate/once@3.0.1': {}
+
+  '@truefoundry/trueforge-sdk@0.191.0': {}
 
   '@trycua/cua-driver-darwin-arm64@0.22.2':
     optional: true

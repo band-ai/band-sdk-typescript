@@ -1,0 +1,20 @@
+# Replace every value in angle brackets.
+image:
+  repository: <account>.dkr.ecr.<region>.amazonaws.com/band-trueforge
+  tag: "<tag>"
+
+trueforge:
+  # The Service of the TrueForge release.
+  baseUrl: http://<trueforge-release>-trueforge-server:8790
+  serverLabels:
+    app.kubernetes.io/name: trueforge
+    app.kubernetes.io/instance: <trueforge-release>
+  tokenSecretName: trueforge-login
+
+band:
+  agentConfigSecretName: band-agents
+  connectorSecretName: band-connectors
+
+journal:
+  # An EBS-backed class. The journal needs file locks, which EFS does not reliably give.
+  storageClassName: gp3

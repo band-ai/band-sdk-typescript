@@ -18,6 +18,7 @@ const EXTERNAL = [
   "@opencode-ai/sdk",
   "@opencode-ai/sdk/server",
   "@opencode-ai/sdk/v2/client",
+  "@truefoundry/trueforge-sdk",
   "ai",
   "@band-ai/band-sdk-core",
   "@band-ai/rest-client",

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: band-trueforge
+description: Connects saved TrueForge agents to Band. Runs apart from TrueForge, which scales on its own.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

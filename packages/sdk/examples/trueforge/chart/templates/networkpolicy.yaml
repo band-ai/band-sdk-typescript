@@ -1,0 +1,22 @@
+{{- if not .Values.trueforge.serverLabels }}
+{{- fail "trueforge.serverLabels is required: without it every pod could reach the MCP ports" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "band.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "band.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- .Values.trueforge.serverLabels | toYaml | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8788 }
+        - { protocol: TCP, port: 8789 }

@@ -62,6 +62,7 @@ export {
   type CursorPlanMode,
   type CursorQuestionMode,
 } from "./cursor-acp";
+export { TrueForgeAdapter, type TrueForgeAdapterOptions, type TrueForgeMcpOptions } from "./trueforge";
 export {
   VercelAISDKAdapter,
   VercelAISDKToolCallingModel,

@@ -21,6 +21,7 @@ also passed in a focused rerun after the shared Gemini default changed to
 
 | Adapter | Remaining N/A cells | Classification | Work needed |
 | --- | ---: | --- | --- |
+| TrueForge | all generic | Scenario incompatibility | It runs an agent saved in TrueForge, which a scenario's prompt cannot steer. `tests/trueforge-live.test.ts` covers it against real servers. |
 | Parlant | 4 | Scenario incompatibility | Generic scenarios assume Band platform tools; this baseline builder does not register them. Its bespoke system-prompt scenario still runs against the pinned server. |
 
 No required cells remain missing: the Vercel AI SDK builder now runs on

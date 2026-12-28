@@ -32,6 +32,7 @@ import {
   OpenAIAdapter,
   OpencodeAdapter,
   ParlantAdapter,
+  TrueForgeAdapter,
   VercelAISDKAdapter,
   type ClaudeSDKAdapterOptions,
   type LettaAdapterOptions,
@@ -54,6 +55,8 @@ const ENV = {
   lettaKey: "LETTA_API_KEY",
   parlantEnvironment: "PARLANT_ENVIRONMENT",
   parlantKey: "PARLANT_API_KEY",
+  trueForgeUrl: "TRUEFORGE_BASE_URL",
+  trueForgeMcpToken: "TRUEFORGE_MCP_TOKEN",
 } as const;
 
 const ANTHROPIC_KEY = requires.envVar(ENV.anthropicKey);
@@ -308,6 +311,19 @@ const SPECS = {
         environment: process.env[ENV.parlantEnvironment] ?? "",
         apiKey: process.env[ENV.parlantKey],
         customSection: prompt,
+      }),
+  },
+  trueForge: {
+    id: "trueforge",
+    requires: [requires.peerPackage("@truefoundry/trueforge-sdk"), requires.envVar(ENV.trueForgeUrl), requires.envVar(ENV.trueForgeMcpToken)],
+    supports: [],
+    bespokeOnly: "runs an agent saved in TrueForge, which a scenario's prompt cannot steer",
+    build: () =>
+      new TrueForgeAdapter({
+        baseUrl: process.env[ENV.trueForgeUrl] ?? "",
+        agent: "band-baseline",
+        bandAgentId: "band-baseline",
+        mcp: { authToken: process.env[ENV.trueForgeMcpToken] ?? "" },
       }),
   },
   vercelAiSdk: {

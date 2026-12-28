@@ -1,0 +1,33 @@
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+trueforge:
+  # TrueForge's API: its Service, or an approved URL.
+  baseUrl: ""
+  # Pod labels of the TrueForge servers, the only pods let in on the MCP ports.
+  serverLabels: {}
+  # Secret holding the session owner's login token under `token`. Empty when TrueForge runs without login.
+  tokenSecretName: ""
+
+band:
+  # Secret holding both agents' ids and keys under `agent_config.yaml`.
+  agentConfigSecretName: ""
+  # Secret holding the connectors' bearer tokens under `implementer` and `reviewer`.
+  connectorSecretName: ""
+  # Offer the room's shared task board, where Band has it enabled.
+  tasks: false
+
+# Durable record of replies, so a restart never repeats one. The volume must support file locks.
+journal:
+  storageClassName: ""
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi

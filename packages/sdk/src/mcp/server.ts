@@ -1,13 +1,16 @@
 import type { AdapterToolsProtocol } from "../contracts/protocols";
 import type { Logger } from "../core/logger";
+import { ValidationError } from "../core/errors";
 import type {
+  BridgeRegistrations,
   BuildRegistrationsOptions,
   McpToolRegistration,
 } from "./registrations";
 import { buildBridgeRegistrations, registerTools } from "./registrations";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../contracts/toolSchemas";
-import { isAuthorizedRequest } from "./auth";
-import { AdmissionTransport, type OriginResolver } from "./admission";
+import { isAuthorizedRequest, isLoopbackHost, LOOPBACK_HOST } from "./auth";
+import { AdmissionTransport } from "./admission";
+import type { McpConnectionResolver, McpConnectionScope } from "./connectionScope";
 
 export interface BandMcpServerOptions {
   /** @internal */
@@ -16,6 +19,8 @@ export interface BandMcpServerOptions {
   tools: AdapterToolsProtocol | ((roomId: string) => AdapterToolsProtocol | undefined);
   /** Server name advertised to MCP clients. */
   name?: string;
+  /** Address to listen on. Defaults to loopback; any other address needs `authToken`. */
+  host?: string;
   /** Port to listen on. Defaults to auto-selecting from 50000-60000. */
   port?: number;
   /** Enable memory tools. */
@@ -39,7 +44,7 @@ export interface BandMcpServerOptions {
    * once it reports false, no call pins an origin or fences a turn.
    */
   admissionGuard?: () => boolean;
-  /** Where keyed-call admission logs its refusals, by class only; silent by default. */
+  /** Where refused requests and keyed calls are logged, by class only; silent by default. */
   logger?: Logger;
   /**
    * With a `tools` resolver, whether the server scopes its tools to the call's
@@ -47,8 +52,15 @@ export interface BandMcpServerOptions {
    * resolver's `""` result.
    */
   multiRoom?: boolean;
+  /**
+   * Binds each connection to the work its requests name, for a client that
+   * outlives one turn. With it, calls run on that scope's tools instead of
+   * `tools`, and a request it cannot place is refused with a 403.
+   */
+  resolveConnection?: McpConnectionResolver;
 }
 
+const WILDCARD_HOSTS: ReadonlySet<string> = new Set(["0.0.0.0", "::"]);
 const PORT_RANGE_START = 50000;
 const PORT_RANGE_END = 60000;
 const SESSION_IDLE_TTL_MS = 15 * 60 * 1000;
@@ -59,6 +71,8 @@ interface SessionRecord {
   transport: import("@modelcontextprotocol/sdk/server/streamableHttp.js").StreamableHTTPServerTransport;
   createdAt: number;
   lastSeenAt: number;
+  /** What the connection acts for, when the server binds connections. */
+  scope?: McpConnectionScope;
 }
 
 /**
@@ -69,7 +83,8 @@ interface SessionRecord {
  */
 export class BandMcpServer {
   private readonly options: BandMcpServerOptions;
-  private readonly registrations: McpToolRegistration[];
+  private readonly bridge: BridgeRegistrations;
+  private readonly host: string;
   private httpServer: import("node:http").Server | null = null;
   private actualPort: number | null = null;
   private readonly sessions = new Map<string, SessionRecord>();
@@ -77,26 +92,19 @@ export class BandMcpServer {
 
   public constructor(options: BandMcpServerOptions) {
     this.options = options;
-
-    const regOptions: BuildRegistrationsOptions = {
-      execute: options.execute,
-      enableMemoryTools: options.enableMemoryTools,
-      enableTaskTools: options.enableTaskTools,
-      enableOperationIds: options.enableOperationIds,
-      enableContactTools: options.enableContactTools,
-      additionalTools: options.additionalTools,
-    };
-
-    const { tools } = options;
-    const bridge = buildBridgeRegistrations(tools, options.multiRoom, {
-      ...regOptions,
-      admissionGuard: options.admissionGuard,
-    });
-    this.registrations = bridge.registrations;
-    this.originResolver = bridge.originResolver;
+    this.host = options.host ?? LOOPBACK_HOST;
+    if (!isLoopbackHost(this.host) && !options.authToken) {
+      throw new ValidationError(`An MCP server listening on ${this.host} needs an authToken`);
+    }
+    this.bridge = this.buildBridge(options.tools, options.multiRoom);
   }
 
-  private readonly originResolver: OriginResolver | undefined;
+  private buildBridge(tools: BandMcpServerOptions["tools"], multiRoom: boolean | undefined): BridgeRegistrations {
+    const { execute, enableMemoryTools, enableTaskTools, enableOperationIds, enableContactTools, additionalTools, admissionGuard } = this.options;
+    return buildBridgeRegistrations(tools, multiRoom, {
+      execute, enableMemoryTools, enableTaskTools, enableOperationIds, enableContactTools, additionalTools, admissionGuard,
+    });
+  }
 
   /** Port the server is listening on. Null if not started. */
   public get port(): number | null {
@@ -108,12 +116,13 @@ export class BandMcpServer {
     if (this.actualPort === null) {
       return null;
     }
-    return `http://127.0.0.1:${this.actualPort}/mcp`;
+    const host = WILDCARD_HOSTS.has(this.host) ? LOOPBACK_HOST : this.host;
+    return `http://${host.includes(":") ? `[${host}]` : host}:${this.actualPort}/mcp`;
   }
 
   /** Tool names registered on this server. */
   public get toolNames(): string[] {
-    return this.registrations.map((r) => r.name);
+    return this.bridge.registrations.map((r) => r.name);
   }
 
   public async start(): Promise<void> {
@@ -146,8 +155,22 @@ export class BandMcpServer {
           return;
         }
 
+        const claim = this.options.resolveConnection?.(req.headers);
+        if (this.options.resolveConnection && !claim) {
+          this.refuse(res, "the request names no active work");
+          return;
+        }
+
         const sessionId = getSessionIdHeader(req.headers["mcp-session-id"]);
         let session = sessionId ? this.sessions.get(sessionId) : undefined;
+        if (claim && session?.scope !== claim.scope) {
+          if (!claim.mayOpen) {
+            this.refuse(res, "the connection was not opened for this work");
+            return;
+          }
+          // Reads as an expired session, so the client opens one for the work it names now.
+          session = undefined;
+        }
 
         if (!session) {
           if (req.method !== "POST" || sessionId || !isInitializeRequest(req.body)) {
@@ -161,6 +184,7 @@ export class BandMcpServer {
             serverName,
             sessionIdGenerator: randomUUID,
             z,
+            scope: claim?.scope,
           });
         }
 
@@ -185,18 +209,25 @@ export class BandMcpServer {
       await handleMcpRequest(req, res);
     });
 
-    const port = this.options.port ?? await findAvailablePort(http);
+    const port = this.options.port ?? await findAvailablePort(http, this.host);
 
     return new Promise<void>((resolve, reject) => {
       const server = http.createServer(app);
       server.on("error", reject);
-      server.listen(port, "127.0.0.1", () => {
+      server.listen(port, this.host, () => {
         this.httpServer = server;
-        this.actualPort = port;
+        const address = server.address();
+        this.actualPort = typeof address === "object" && address ? address.port : port;
         this.startSessionSweep();
         resolve();
       });
     });
+  }
+
+  /** Logged, as the caller's operator sees only a failed tool call. */
+  private refuse(res: import("express").Response, reason: string): void {
+    this.options.logger?.warn("mcp_server.request_refused", { reason });
+    sendMcpError(res, 403, `Forbidden: ${reason}`);
   }
 
   public async stop(): Promise<void> {
@@ -221,6 +252,8 @@ export class BandMcpServer {
           resolve();
         }
       });
+      // Every session is closed by now; a client's kept-alive socket would only delay the stop.
+      this.httpServer!.closeAllConnections();
     });
   }
 
@@ -230,10 +263,13 @@ export class BandMcpServer {
     serverName: string;
     sessionIdGenerator: () => string;
     z: typeof import("zod").z;
+    scope: McpConnectionScope | undefined;
   }): Promise<SessionRecord> {
+    const { scope } = input;
+    const bridge = scope ? this.buildBridge((roomId) => scope.toolsForRoom(roomId), true) : this.bridge;
     const createdAt = Date.now();
     const mcpServer = new input.McpServer({ name: input.serverName, version: MCP_SERVER_VERSION });
-    registerTools(mcpServer, input.z, this.registrations);
+    registerTools(mcpServer, input.z, bridge.registrations);
 
     let record: SessionRecord | null = null;
     const transport = new input.StreamableHTTPServerTransport({
@@ -258,12 +294,13 @@ export class BandMcpServer {
 
     // The admission decorator stands between the client and the framework on
     // every session: a keyed call is fenced and pinned before any validation.
-    await mcpServer.connect(new AdmissionTransport(transport, this.originResolver, this.options.logger));
+    await mcpServer.connect(new AdmissionTransport(transport, bridge.originResolver, this.options.logger));
     record = {
       mcpServer,
       transport,
       createdAt,
       lastSeenAt: createdAt,
+      scope,
     };
     return record;
   }
@@ -290,7 +327,8 @@ export class BandMcpServer {
 
   private async closeIdleSessions(): Promise<void> {
     const cutoff = Date.now() - SESSION_IDLE_TTL_MS;
-    const idleSessions = [...this.sessions.values()].filter((session) => session.lastSeenAt < cutoff);
+    // Work still running may wait on a person far longer than a connection's idle limit.
+    const idleSessions = [...this.sessions.values()].filter((session) => session.lastSeenAt < cutoff && !session.scope?.active);
 
     await Promise.all(idleSessions.map(async (session) => {
       await session.transport.close();
@@ -321,10 +359,10 @@ function sendMcpError(
   });
 }
 
-async function findAvailablePort(http: typeof import("node:http")): Promise<number> {
+async function findAvailablePort(http: typeof import("node:http"), host: string): Promise<number> {
   for (let attempt = 0; attempt < 20; attempt++) {
     const port = PORT_RANGE_START + Math.floor(Math.random() * (PORT_RANGE_END - PORT_RANGE_START));
-    const available = await checkPort(http, port);
+    const available = await checkPort(http, port, host);
     if (available) {
       return port;
     }
@@ -334,11 +372,11 @@ async function findAvailablePort(http: typeof import("node:http")): Promise<numb
   return 0;
 }
 
-function checkPort(http: typeof import("node:http"), port: number): Promise<boolean> {
+function checkPort(http: typeof import("node:http"), port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const server = http.createServer();
     server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
+    server.listen(port, host, () => {
       server.close(() => resolve(true));
     });
   });

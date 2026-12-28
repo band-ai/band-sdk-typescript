@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 describe("root import boundary", () => {
-  it("loads the root SDK entrypoint without importing optional ACP or Claude SDK peers", async () => {
+  it("loads the root SDK entrypoint without importing optional ACP, Claude SDK or TrueForge peers", async () => {
     vi.resetModules();
     vi.doMock("@agentclientprotocol/sdk", () => {
       throw new Error("ACP SDK should not be imported by @band-ai/sdk");
@@ -10,6 +10,9 @@ describe("root import boundary", () => {
       throw new Error(
         "Claude Agent SDK should not be imported by @band-ai/sdk",
       );
+    });
+    vi.doMock("@truefoundry/trueforge-sdk", () => {
+      throw new Error("TrueForge SDK should not be imported by @band-ai/sdk");
     });
 
     const sdk = await import("../src/index");
@@ -24,6 +27,7 @@ describe("root import boundary", () => {
     expect(typeof sdk.ACPClientAdapter).toBe("function");
     expect(typeof sdk.CopilotACPAdapter).toBe("function");
     expect(typeof sdk.CursorACPAdapter).toBe("function");
+    expect(typeof sdk.TrueForgeAdapter).toBe("function");
   });
 
   it("exposes websocket disconnect errors from the core entrypoint", async () => {
