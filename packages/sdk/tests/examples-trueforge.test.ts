@@ -97,6 +97,13 @@ describe("trueforge example", () => {
     expect(codeIn(content)).toBe(LIMITED);
   });
 
+  it("reads past many mentions at once", { timeout: 1_000 }, () => {
+    const verdict = `**Verdict: BLOCKED ${A.id}**`;
+    expect(verdictIn(`${"@[[@[[a]]".repeat(5_000)}!`)).toBeNull();
+    expect(verdictIn(`@[[requester]] @owner/agent ${verdict}`)).toEqual({ verdict: "BLOCKED", revision: A.id });
+    expect(verdictIn(`Here is the review.\n\n${verdict}`)).toEqual({ verdict: "BLOCKED", revision: A.id });
+  });
+
   it("sees a message whose live event was lost, once the connection is back", async () => {
     const stored: RoomMessage[] = [];
     const firstRead = Promise.withResolvers<void>();

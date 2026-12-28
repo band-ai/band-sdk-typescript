@@ -27,7 +27,7 @@ export type Verdict = "APPROVED" | "CHANGES REQUESTED" | "BLOCKED";
 
 /** The verdict line of a message, and the revision it names. Band may put mentions in front of it. */
 export function verdictIn(content: string): { verdict: Verdict; revision: string } | null {
-  const match = /^(?:@\[\[[^\]]+\]\]\s*|@\S+\s*)*\W*Verdict:\W*(APPROVED|CHANGES REQUESTED|BLOCKED)\W+([0-9a-f]{12})\b/m.exec(content);
+  const match = /^[^\w\n]*Verdict:[^\w\n]*(APPROVED|CHANGES REQUESTED|BLOCKED)[^\w\n]+([0-9a-f]{12})\b/m.exec(stripLeadingMentions(content));
   return match ? { verdict: match[1] as Verdict, revision: match[2]! } : null;
 }
 
