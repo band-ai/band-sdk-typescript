@@ -1,6 +1,18 @@
 # Changelog
 
 
+## [4.1.0](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.1...sdk-v4.1.0) (2026-12-28)
+
+
+### Features
+
+* **adapters:** add TrueForge adapter and EKS example ([#506](https://github.com/band-ai/band-sdk-typescript/issues/506)) ([2183393](https://github.com/band-ai/band-sdk-typescript/commit/21833938d8a312a0d9cf70b03be687b0e1a0628f))
+
+
+### Bug Fixes
+
+* **adapters:** trust the Cursor room workspace; baseline reads the owner's organization ([#499](https://github.com/band-ai/band-sdk-typescript/issues/499)) ([55b6c30](https://github.com/band-ai/band-sdk-typescript/commit/55b6c30568f7c0ebc4321a2c516ed42c18e7ab51))
+
 ## [4.0.1](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.0...sdk-v4.0.1) (2026-12-13)
 
 
