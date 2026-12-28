@@ -13,7 +13,7 @@ Band  <── WebSocket + REST ──  band-trueforge (one pod)  ── API ─�
 | `agents.ts` | The Band process: both agents, each with its own MCP port and secret |
 | `setup.ts` | Registers the connectors and saves the two agents in TrueForge |
 | `instructions/` | What each saved agent is told |
-| `demo.ts`, `sample/` | The two-agent handoff, with a sample change in two revisions |
+| `demo.ts`, `sample/` | The two-agent demo, with the file to fix and the CI that tests it |
 | `chart/`, `values-band.yaml`, `Dockerfile` | The Kubernetes deployment |
 
 ## What you need
@@ -58,19 +58,24 @@ Run everything from `packages/sdk/`, after `pnpm install` at the repository root
    pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/agents.ts
    ```
 
-5. **Run the demo** in a second terminal. It takes about a minute:
+5. **Run the demo** in a second terminal. It takes about two minutes:
 
    ```bash
    pnpm exec tsx --env-file=examples/trueforge/.env examples/trueforge/demo.ts
    ```
 
-The demo creates a room holding only the implementer, shows what is said there, and prints one `ok` line per check:
+The demo plays the person who reports a bug, and that person's CI. It creates a room holding only the implementer, shows what is said there, and prints one `ok` line per check:
 
-1. The implementer invites the reviewer, and revision A, whose tests fail, gets `CHANGES REQUESTED`.
-2. Revision B comes with A's results, so it is `BLOCKED`.
-3. B with its own results gets the only `APPROVED`.
+1. The implementer gets a bug report and writes the fix. The demo tests the code it sends and sends failures back.
+2. Asked for a review, it invites the reviewer. The code passes its tests but breaks a team rule only the reviewer knows, so it gets `CHANGES REQUESTED`, and the implementer reworks it.
+3. The new revision goes to review with the old revision's results, so it is `BLOCKED`.
+4. With its own results it gets the only `APPROVED`.
 
-It ends with `Every check passed.` The verdict is advice. Merging and releasing stay with your own systems. The room stays in Band for you to read.
+The code is the agent's own, so it differs from run to run. The demo tests it in a separate process that has no access to your files or environment. Now and then the first fix already keeps the reviewer's rule. The review then approves it at once, and the demo stops at that check.
+
+It ends with the approved file and `Every check passed.` The verdict is advice. Merging and releasing stay with your own systems. The room stays in Band for you to read.
+
+**To use it on your own code**, talk to the implementer in a Band room as the demo does: paste a file, say what is wrong, and post your test results with a revision id. For real work, give both agents access to your repository through TrueForge, post results from your CI, and put your team's rules in `instructions/reviewer.md`.
 
 **To see an approval**, set `APPROVE_INVITES=true` in `.env`, run steps 3 and 5 again, and approve the invitation in TrueForge when the demo shows `[TrueForge] Paused`. It waits up to 15 minutes.
 
