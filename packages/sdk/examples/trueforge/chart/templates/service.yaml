@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "band.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  # A restarted agent takes up waiting messages at once, before the pod counts as ready, and their turns call back here.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "band.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: implementer, port: 8788, targetPort: implementer }
+    - { name: reviewer, port: 8789, targetPort: reviewer }

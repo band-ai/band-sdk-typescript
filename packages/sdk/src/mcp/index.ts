@@ -7,7 +7,10 @@ export type {
   CreateBandMcpBackendOptions,
   BandMcpBackend,
   BandMcpBackendKind,
+  BandMcpHttpOptions,
 } from "./backends";
+
+export type { McpConnectionClaim, McpConnectionResolver, McpConnectionScope } from "./connectionScope";
 
 export {
   buildRoomScopedRegistrations,

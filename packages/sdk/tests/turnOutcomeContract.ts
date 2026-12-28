@@ -84,6 +84,7 @@ export const TURN_OUTCOME_ADAPTERS: Readonly<Record<string, string>> = {
   OmpRpcAdapter: "omp-rpc-adapter.test.ts",
   CursorACPAdapter: "flows/cursor.flow.test.ts",
   OpencodeAdapter: "flows/opencode.flow.test.ts",
+  TrueForgeAdapter: "flows/trueforge.flow.test.ts",
   GenericAdapter: "generic-adapter.test.ts",
 };
 

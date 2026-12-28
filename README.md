@@ -353,6 +353,36 @@ const agent = Agent.create({
 await agent.run();
 ```
 
+### TrueForge
+
+Run an agent saved in [TrueForge](https://trueforge.dev) 0.191 (`pnpm add @truefoundry/trueforge-sdk`):
+
+```ts
+import { Agent, TrueForgeAdapter, loadAgentConfig } from "@band-ai/sdk";
+
+const config = loadAgentConfig("my_agent");
+const agent = Agent.create({
+  adapter: new TrueForgeAdapter({
+    baseUrl: "http://localhost:8790",
+    agent: "implementer",
+    bandAgentId: config.agentId,
+    token: () => currentLoginToken(),
+    mcp: { connector: "band", authToken: process.env.BAND_MCP_TOKEN!, port: 8788 },
+  }),
+  config,
+});
+
+await agent.run();
+```
+
+TrueForge owns the agent's execution, memory and approvals, and each room gets one TrueForge session. The agent reaches Band's tools through the adapter's MCP endpoint, which you register in TrueForge as the connector named `mcp.connector`, sending `authToken` as its bearer token. The endpoint listens on loopback unless `mcp.host` says otherwise, and serves only the turn Band is waiting on.
+
+- **Approvals stay in TrueForge.** The room is told when a turn waits for one. Only the user whose `token` owns the session can answer, and an unanswered turn is cancelled after `pauseTimeoutMs`.
+- **A message is not run twice.** After a restart the adapter picks the message's turn up again, and relays its answer only if the room does not have it yet. A turn that failed after its model ran is reported, not repeated.
+- **Sessions are Band's.** The adapter does not touch a turn someone else started in a session, and starts none beside it.
+
+[examples/trueforge](packages/sdk/examples/trueforge/README.md) has a Helm chart and a two-agent demo.
+
 ### A2A Bridge
 
 Route messages to an external A2A-compliant agent:
@@ -524,6 +554,7 @@ Working examples live in `examples/`. Each folder is self-contained.
 | `examples/langgraph/` | LangGraph | Graph-based agent |
 | `examples/custom-adapter/` | SimpleAdapter | Custom adapter protocol |
 | `examples/parlant/` | Parlant | Guideline-based behavior |
+| `examples/trueforge/` | TrueForge | Two saved agents on Kubernetes handing off a review |
 | `examples/a2a-bridge/` | A2A | Bridge to external A2A agents |
 | `examples/a2a-gateway/` | A2A Gateway | Expose Band peers as A2A endpoints |
 | `examples/linear-band/` | Linear | Bridge server with webhook handling |
@@ -1076,6 +1107,7 @@ Chat narration remains independent and can stay disabled.
 | Codex | Native item starts/completions and local dynamic tools |
 | ACP variants and OpenCode | Correlated tool events and real human decisions, including detached control replies |
 | Letta | Native step streams and local approval tools |
+| TrueForge | Pauses for a person; Band tools called through its MCP endpoint |
 | Parlant, A2A, gateway and ACP server bridge | Reasoning for opaque remote work |
 
 Provider-hosted tools absent from a model interface remain reasoning. Injected

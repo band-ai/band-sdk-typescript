@@ -15,6 +15,7 @@ Folders:
 - `custom-adapter/`
 - `langgraph/`
 - `parlant/`
+- `trueforge/` — [README](trueforge/README.md) (saved TrueForge agents on Kubernetes)
 - `a2a-bridge/` — [README](a2a-bridge/README.md) (A2A outbound bridge)
 - `a2a-gateway/`
 - `linear-band/` — [README](linear-band/README.md)

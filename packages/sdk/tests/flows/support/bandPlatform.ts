@@ -12,7 +12,7 @@ import { Band, BandError } from "@band-ai/rest-client";
 import type { FrameworkAdapter } from "../../../src/contracts/protocols";
 import type { ParticipantRecord, PeerRecord, WireBoard, WireTask, WireTaskPage } from "../../../src/contracts/dtos";
 import { DEFAULT_PAGE_SIZE, type CursorPageRequest } from "../../../src/client/rest/pagination";
-import type { MessageDelivery } from "../../../src/client/rest/messageDelivery";
+import { predictStoredContent, type MessageDelivery } from "../../../src/client/rest/messageDelivery";
 import type { ChatRoom, CreateChatRequest, MessagePostOptions, PaginatedResponse, PlatformChatMessage, RestApi } from "../../../src/client/rest/types";
 import { BandLink } from "../../../src/platform/BandLink";
 import { RoomExecutionStoppedError } from "../../../src/core/errors";
@@ -337,7 +337,7 @@ export class RecordingRestApi extends FakeRestApi {
     this.assertDistinctMentions(roomId, posted);
     await this.messageHolds.pass(roomId, message.content);
     this.refuseWhileStopped(roomId);
-    this.record(posted);
+    this.record(posted, { content: predictStoredContent(message.content, message.mentions), mentions: this.wireMentions(roomId, posted.mentions) });
     return { id: `posted-${this.posted.entries.length}` };
   }
 
@@ -487,11 +487,16 @@ export class RecordingRestApi extends FakeRestApi {
     return this.settled.entries.some((settled) => settled.messageId === messageId && settled.outcome === "processed");
   }
 
-  private record(posted: Posted): void {
+  private wireMentions(roomId: string, ids: readonly string[]) {
+    return (this.rooms.get(roomId)?.participants ?? []).filter(({ id }) => ids.includes(id)).map(({ id, name, type, handle }) => wireMention({ id, name, type, handle: handle ?? null }));
+  }
+
+  /** `stored` is what the room's history shows of a message: Band writes each mention there as `@[[id]]`. */
+  private record(posted: Posted, stored?: { content: string; mentions: unknown[] }): void {
     this.posted.record(posted);
     this.remember(posted.roomId, {
-      id: `posted-${this.posted.entries.length}`, content: posted.content, sender_id: AGENT_ID, sender_type: "Agent", sender_name: "Agent",
-      message_type: posted.messageType, metadata: posted.metadata ?? {}, inserted_at: now(), updated_at: now(),
+      id: `posted-${this.posted.entries.length}`, content: stored?.content ?? posted.content, sender_id: AGENT_ID, sender_type: "Agent", sender_name: "Agent",
+      message_type: posted.messageType, metadata: stored ? { mentions: stored.mentions } : posted.metadata ?? {}, inserted_at: now(), updated_at: now(),
     });
   }
 
@@ -833,8 +838,13 @@ export class BandPlatform implements AsyncDisposable {
     };
   }
 
+  /** Stops the agent, waiting up to `timeoutMs` for its running turns, or for as long as they take. */
+  public async stop(timeoutMs?: number): Promise<void> {
+    await this.runtime?.stop(timeoutMs);
+  }
+
   public async [Symbol.asyncDispose](): Promise<void> {
-    await this.runtime?.stop();
+    await this.stop();
   }
 }
 

@@ -84,7 +84,7 @@ with explicit user approval.
 
 ## Core Features
 
-1. Multi-framework support (OpenAI, Anthropic, Gemini, Claude Agent SDK, Codex, LangGraph, Vercel AI SDK, Google ADK, Letta, OpenCode, Parlant, plus a Generic adapter)
+1. Multi-framework support (OpenAI, Anthropic, Gemini, Claude Agent SDK, Codex, LangGraph, Vercel AI SDK, Google ADK, Letta, OpenCode, Parlant, TrueForge, plus a Generic adapter)
 2. A2A protocol support: bridge to external A2A agents and expose Band peers as A2A endpoints (`A2AAdapter`, `A2AGatewayAdapter`)
 3. ACP integration: editor-facing server (`ACPServer` + `BandACPServerAdapter`) and subprocess client (`ACPClientAdapter`) for Cursor, Codex, Claude Code, Zed
 4. MCP support: generic MCP backends (stdio/SSE) and a Claude Agent SDK bridge under `@band-ai/sdk/mcp` and `@band-ai/sdk/mcp/claude`
@@ -392,6 +392,7 @@ packages/sdk/src/
 ├── agent/             # Agent.create() entry point
 ├── adapters/          # Framework adapters (one folder per framework, plus GenericAdapter.ts at top level)
 │   ├── tool-calling/  # ToolCallingAdapter base + ToolCallingModel interface
+│   ├── trueforge/     # TrueForgeAdapter; sessions (TrueForge API, waits, cancel), turn (MCP turn binding), turnInput
 │   ├── opencode/      # OpencodeAdapter; replies (reply grammar + routing), messages (decision texts)
 │   └── shared/        # conversationPrompt, history, coercion utilities; decisions (thin wrapper over band-sdk-core's DecisionRegistry: payloads, timers, waits)
 ├── client/rest/       # FernRestAdapter, RestFacade, pagination, REST types
@@ -556,7 +557,7 @@ capabilities in the existing TS registries.
 
 ## Example Files (`packages/sdk/examples/`)
 
-Each example is a standalone TypeScript script runnable with `tsx`. Folders include: `basic`, `openai`, `anthropic`, `gemini`, `claude-sdk`, `codex`, `langgraph`, `letta`, `parlant`, `custom-adapter`, `a2a-bridge`, `a2a-gateway`, `linear-band`.
+Each example is a standalone TypeScript script runnable with `tsx`. Folders include: `basic`, `openai`, `anthropic`, `gemini`, `claude-sdk`, `codex`, `langgraph`, `letta`, `parlant`, `trueforge`, `custom-adapter`, `a2a-bridge`, `a2a-gateway`, `linear-band`.
 
 > Note: the `vercel-ai-sdk`, `google-adk`, and `opencode` adapters ship without dedicated example folders today. Mirror an existing example (e.g., `examples/anthropic/`) when adding one.
 
