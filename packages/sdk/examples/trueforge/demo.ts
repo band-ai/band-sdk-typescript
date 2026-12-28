@@ -10,7 +10,7 @@ import { BandClient } from "@band-ai/rest-client";
 import { deriveDefaultRestUrl, isDirectExecution, loadAgentConfig } from "../../src/index";
 import { DEFAULT_WS_URL } from "../../src/platform/BandLink";
 import { print, requireEnv, ROLES } from "./config";
-import { RoomTranscript, type RoomMessage } from "./roomTranscript";
+import { followRoom, type RoomAccess, type RoomMessage, type RoomTranscript } from "./roomTranscript";
 import { loadRevision, REQUEST, type Revision } from "./sample/change";
 
 /** Covers the agents' work and, where invitations need one, a person's approval. */
@@ -73,33 +73,26 @@ export async function runDemo({ ask, isMember, transcript }: DemoRoom, { impleme
   check(transcript.messages.slice(third).filter(isReport).length === 1, "The requester got one report for the latest revision");
 }
 
-export interface BandAccess {
-  readonly restUrl: string;
-  readonly wsUrl: string;
-  readonly userApiKey: string;
-}
-
 /** Creates a room as the requester, with only the implementer in it. The room is left in Band for inspection. */
-export async function openDemoRoom({ restUrl, wsUrl, userApiKey }: BandAccess, implementerId: string): Promise<DemoRoom & { roomId: string } & AsyncDisposable> {
+export async function openDemoRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, implementerId: string): Promise<DemoRoom & { roomId: string } & AsyncDisposable> {
   const band = new BandClient({ baseUrl: restUrl, apiKey: userApiKey });
   const roomId = (await band.humanApiChats.createMyChatRoom({ chat: {} })).data.id;
   await band.humanApiParticipants.addMyChatParticipant(roomId, { participant: { participant_id: implementerId } });
   const members = async () => (await band.humanApiParticipants.listMyChatParticipants(roomId)).data;
   const implementer = (await members()).find(({ id }) => id === implementerId);
   if (!implementer) throw new Error("The implementer did not join the room");
-  const transcript = await RoomTranscript.open({ wsUrl, apiKey: userApiKey, roomId });
+  const followed = await followRoom({ restUrl, wsUrl, userApiKey }, roomId);
   return {
+    ...followed,
     roomId,
-    transcript,
     isMember: async (participantId) => (await members()).some(({ id }) => id === participantId),
     ask: async (content) => {
-      const from = transcript.messages.length;
+      const from = followed.transcript.messages.length;
       await band.humanApiMessages.sendMyChatMessage(roomId, {
         message: { content: `@${implementer.name} ${content}`, mentions: [{ id: implementer.id, name: implementer.name }] },
       });
       return from;
     },
-    [Symbol.asyncDispose]: () => transcript[Symbol.asyncDispose](),
   };
 }
 

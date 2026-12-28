@@ -1,3 +1,5 @@
+import { BandClient } from "@band-ai/rest-client";
+
 import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixChannelsTransport";
 
 export interface RoomMessage {
@@ -7,57 +9,68 @@ export interface RoomMessage {
   readonly mentions: readonly string[];
 }
 
-interface MessageFrame {
-  sender_id: string;
-  content: string;
-  message_type: string;
-  metadata?: { mentions?: Array<{ id?: string }> } | null;
+export interface RoomAccess {
+  readonly restUrl: string;
+  readonly wsUrl: string;
+  readonly userApiKey: string;
 }
 
-/** Everything said in a room from the moment it is opened, as its owner sees it. */
-export class RoomTranscript implements AsyncDisposable {
-  public readonly messages: RoomMessage[] = [];
-  private readonly waiting = new Set<() => void>();
+/** Band's page limit, far more than the demo says. */
+const MAX_MESSAGES = 100;
 
-  public constructor(private readonly transport?: PhoenixChannelsTransport) {}
+/**
+ * What was said in a room, oldest first, as Band stores it. Live events only
+ * say when to read it again: one sent while the connection was down is gone.
+ */
+export class RoomTranscript {
+  public messages: readonly RoomMessage[] = [];
+  private change = Promise.withResolvers<void>();
 
-  public static async open({ wsUrl, apiKey, roomId }: { wsUrl: string; apiKey: string; roomId: string }): Promise<RoomTranscript> {
-    const transport = new PhoenixChannelsTransport({ wsUrl, apiKey });
-    const transcript = new RoomTranscript(transport);
-    await transport.connect();
-    await transport.join(`chat_room:${roomId}`, {
-      message_created: (frame: unknown) => {
-        const { sender_id, content, message_type, metadata } = frame as MessageFrame;
-        if (message_type === "text") transcript.record({ senderId: sender_id, content, mentions: (metadata?.mentions ?? []).flatMap(({ id }) => id ?? []) });
-      },
-    });
-    return transcript;
-  }
+  public constructor(private readonly readStored: () => Promise<readonly RoomMessage[]>) {}
+
+  /** Wakes whoever waits for a message, to read the room again. */
+  public readonly changed = (): void => {
+    this.change.resolve();
+    this.change = Promise.withResolvers<void>();
+  };
 
   /** The first message from index `from` that matches, waiting up to `timeoutMs` for it. */
   public async next(matches: (message: RoomMessage) => boolean, from: number, timeoutMs: number): Promise<RoomMessage> {
     const deadline = AbortSignal.timeout(timeoutMs);
+    const expired = new Promise<never>((_, reject) => {
+      deadline.addEventListener("abort", () => reject(new Error(`Nothing arrived in ${timeoutMs / 1000} s. Said so far:\n${this.toString()}`)), { once: true });
+    });
     for (;;) {
+      // Taken before the read, so a change during it is not missed.
+      const change = this.change.promise;
+      this.messages = await Promise.race([this.readStored(), expired]);
       const found = this.messages.slice(from).find(matches);
       if (found) return found;
-      await new Promise<void>((resolve, reject) => {
-        this.waiting.add(resolve);
-        deadline.addEventListener("abort", () => reject(new Error(`Nothing arrived in ${timeoutMs / 1000} s. Said so far:\n${this.toString()}`)), { once: true });
-      });
+      await Promise.race([change, expired]);
     }
-  }
-
-  public record(message: RoomMessage): void {
-    this.messages.push(message);
-    this.waiting.forEach((resolve) => resolve());
-    this.waiting.clear();
   }
 
   public toString(): string {
     return this.messages.map(({ senderId, content }) => `[${senderId}] ${content}`).join("\n");
   }
+}
 
-  public async [Symbol.asyncDispose](): Promise<void> {
-    await this.transport?.disconnect();
-  }
+/** Follows a room as its owner sees it, until disposed. */
+export async function followRoom({ restUrl, wsUrl, userApiKey }: RoomAccess, roomId: string): Promise<{ transcript: RoomTranscript } & AsyncDisposable> {
+  const band = new BandClient({ baseUrl: restUrl, apiKey: userApiKey });
+  const transcript = new RoomTranscript(async () => {
+    const { data } = await band.humanApiMessages.listMyChatMessages(roomId, { message_type: "text", limit: MAX_MESSAGES });
+    return data.map(({ sender_id, content, metadata }) => ({ senderId: sender_id, content, mentions: mentionIds(metadata) })).reverse();
+  });
+  const transport = new PhoenixChannelsTransport({ wsUrl, apiKey: userApiKey });
+  transport.onReconnected(transcript.changed);
+  transport.onTopicRejoined(transcript.changed);
+  await transport.connect();
+  await transport.join(`chat_room:${roomId}`, { message_created: transcript.changed });
+  return { transcript, [Symbol.asyncDispose]: () => transport.disconnect() };
+}
+
+function mentionIds(metadata: unknown): string[] {
+  const { mentions } = (metadata ?? {}) as { mentions?: Array<{ id?: string }> };
+  return (mentions ?? []).flatMap(({ id }) => id ?? []);
 }
