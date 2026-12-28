@@ -123,6 +123,8 @@ kubectl -n "$NS" get pods -l app=band-trueforge
 
 Band runs one replica and is replaced, never doubled, on an upgrade: each agent has one connection owner. TrueForge keeps its own replicas and rollout settings. Restart Band after changing `band-agents` with `kubectl -n "$NS" rollout restart deployment/band-trueforge`. To change a connector secret, update `band-connectors`, run `setup.ts` again with the new values so TrueForge sends them, then restart Band. A renewed `trueforge-login` needs no restart.
 
+**Rehearse on minikube.** The same steps work there. Start it with `minikube start --cni=calico`, which enforces NetworkPolicy. Load the image with `minikube image load "$IMAGE"` instead of pushing it, and set `storageClassName: standard` in `values-band.yaml`.
+
 ## Verify
 
 1. **Ports.** Both answer from every TrueForge server, and from no other pod:
@@ -149,6 +151,7 @@ If the demo keeps waiting, look at the terminal running `agents.ts`: a failed tu
 |---|---|
 | `Set TRUEFORGE_MODEL`, or another name | That setting is missing from `.env`. |
 | `connect ECONNREFUSED` or `fetch failed` in the room | TrueForge cannot reach the agents. Check `BAND_MCP_URL` and `BAND_MCP_HOST`, then run `setup.ts` again and restart `agents.ts`. |
+| `Status code: 401` | The sessions' owner's login token expired. Update the `trueforge-login` Secret, or the file `TRUEFORGE_TOKEN_FILE` names. The agents pick it up within about two minutes, without a restart. Then send the message again. |
 | The implementer finds no reviewer | The reviewer's name lacks `reviewer`, or the implementer may not invite it. |
 | `Paused, waiting for ...` | The sessions' owner must answer in TrueForge within 30 minutes, or the turn is cancelled. Band never approves. |
 | `stopped making progress` | No new event for 150 seconds, such as when the server running the turn died. The turn was cancelled. Its tools may still have taken effect. |
