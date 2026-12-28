@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 
 import type { AdapterToolsProtocol } from "../../contracts/protocols";
+import type { TurnTools } from "../../core/turn";
 import type { McpConnectionClaim, McpConnectionScope } from "../../mcp/connectionScope";
 import { revokedOnStop } from "../../runtime/turnRevocation";
+import type { PlatformMessage } from "../../runtime/types";
 
 /** Set by TrueForge on every MCP request, naming the session that made it. */
 const SESSION_HEADER = "x-tfg-session-id";
@@ -24,7 +26,8 @@ export class BandTurn implements McpConnectionScope {
   private readonly cutShort = new AbortController();
   private readonly mcpTools: AdapterToolsProtocol;
 
-  public constructor(public readonly roomId: string, public readonly messageId: string, tools: AdapterToolsProtocol) {
+  /** `tools` stay the adapter's own, to report on the turn after its MCP calls are refused. */
+  public constructor(public readonly roomId: string, public readonly message: PlatformMessage, public readonly tools: TurnTools) {
     this.mcpTools = revokedOnStop(tools, this.revoked.signal);
   }
 

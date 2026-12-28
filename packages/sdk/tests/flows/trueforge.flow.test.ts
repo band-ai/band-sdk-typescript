@@ -10,10 +10,11 @@ import { TrueForgeAdapter, type TrueForgeAdapterOptions } from "../../src/adapte
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { createDeferred } from "../../src/core/deferred";
 import { ValidationError } from "../../src/core/errors";
-import { MISSING_REPLY, type ReportedFailure } from "../testUtils";
+import { freePort } from "../support/loopback";
+import { expectMcpServerStopped, MISSING_REPLY, type ReportedFailure } from "../testUtils";
 import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
 import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "./support/bandPlatform";
-import { FakeTrueForgeServer, type AgentScript, type FakeTurn } from "./support/fakeTrueForgeServer";
+import { FakeSession, FakeTrueForgeServer, FakeTurn, type AgentScript } from "./support/fakeTrueForgeServer";
 
 const OWNER = "owner";
 const PEOPLE = [OWNER, "guest"].map(person);
@@ -59,13 +60,6 @@ async function startServer(): Promise<FakeTrueForgeServer> {
   const server = await FakeTrueForgeServer.start();
   onTestFinished(() => server[Symbol.asyncDispose]());
   return server;
-}
-
-async function freePort(): Promise<number> {
-  const probe = await FakeTrueForgeServer.start();
-  const { port } = new URL(probe.url);
-  await probe[Symbol.asyncDispose]();
-  return Number(port);
 }
 
 /** Moves the adapter's deadlines; sockets and `node:timers/promises` keep real time. */
@@ -160,10 +154,11 @@ describe("TrueForge sessions", () => {
     server.onTurn(says("One."));
     await using live = await trueForgeRoom(server);
     await live.room.exchange(OWNER, "First");
-    server.sessions.push(Object.assign(Object.create(Object.getPrototypeOf(server.sessions[0]!) as object), server.sessions[0], { id: "session_twin", turns: [] }) as (typeof server.sessions)[0]);
+    const twin = new FakeSession("implementer", server.sessions[0]!.metadata);
+    server.sessions.push(twin);
 
     expect((await live.room.sayAndSettle(OWNER, "Second")).outcome).toBe("failed");
-    expect(live.room.failures.at(-1)?.content).toMatch(/session_twin/);
+    expect(live.room.failures.at(-1)?.content).toContain(twin.id);
     expect(server.started.entries).toHaveLength(1);
   });
 
@@ -183,9 +178,8 @@ describe("TrueForge sessions", () => {
     server.onTurn(says("One."));
     await using live = await trueForgeRoom(server);
     await live.room.exchange(OWNER, "First");
-    const { FakeTurn: Turn } = await import("./support/fakeTrueForgeServer");
     const session = server.sessions[0]!;
-    const foreign = new Turn(server, session, "typed in TrueForge", session.latest!.id, {});
+    const foreign = new FakeTurn(server, session, "typed in TrueForge", session.latest!.id, {});
     session.turns.push(foreign);
 
     expect((await live.room.sayAndSettle(OWNER, "Second")).outcome).toBe("failed");
@@ -489,7 +483,7 @@ describe("TrueForgeAdapter lifecycle", () => {
     const starting = adapter.onStarted("Agent", "");
     await adapter.onRuntimeStop();
     await starting;
-    await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
+    await expectMcpServerStopped(`http://127.0.0.1:${port}`);
   });
 });
 

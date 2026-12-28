@@ -7,12 +7,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createDeferred } from "../../../src/core/deferred";
+import { listenOnLoopback } from "../../support/loopback";
 import { CallHolds, RecordLog, type HeldCall } from "../../testUtils";
 
 type Json = Record<string, unknown>;
@@ -21,7 +22,7 @@ type EndState = { status: "done"; output: Json | null; required_actions: [] } | 
 type State = OpenState | (EndState & { completed_at: string });
 export type AgentScript = (turn: FakeTurn) => Promise<void> | void;
 export type Decision = "allow" | "deny";
-export type Route = "listSessions" | "createSession" | "getSession" | "cancel" | "createTurn" | "getTurn" | "listEvents" | "subscribe" | "userEvents";
+export type Route = "listSessions" | "createSession" | "getSession" | "cancel" | "createTurn" | "getTurn" | "listEvents" | "subscribe";
 
 const THREAD = "main";
 const HTTP_OK = 200;
@@ -208,26 +209,17 @@ export class FakeTrueForgeServer implements AsyncDisposable {
   private readonly scripts: AgentScript[] = [];
   private readonly closers: Array<() => Promise<unknown>> = [];
   private events = 0;
-
-  private constructor(private readonly server: Server) {}
+  public url = "";
+  private readonly server: Server = createServer((request, response) => {
+    void text(request)
+      .then((body) => this.handle(request.method ?? "", new URL(request.url ?? "", this.url), request.headers, JSON.parse(body || "{}") as Json, response))
+      .catch((error: unknown) => reply(response, 503, { error: { message: String(error) } }));
+  });
 
   public static async start(): Promise<FakeTrueForgeServer> {
-    const server = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => chunks.push(chunk));
-      request.on("end", () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as Json;
-        void fake.handle(request.method ?? "", new URL(request.url ?? "", fake.url), request.headers, body, response)
-          .catch((error: unknown) => reply(response, 503, { error: { message: String(error) } }));
-      });
-    });
-    const fake = new FakeTrueForgeServer(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const fake = new FakeTrueForgeServer();
+    fake.url = await listenOnLoopback(fake.server);
     return fake;
-  }
-
-  public get url(): string {
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
   /** What the next turns' agents do, one script a turn. */
@@ -313,7 +305,7 @@ function routeOf(method: string, sessionId?: string, area?: string, action?: str
   if (area === "cancel") return "cancel";
   if (area !== "turns") return "getSession";
   if (action === "subscribe") return "subscribe";
-  if (action === "events") return method === "POST" ? "userEvents" : "listEvents";
+  if (action === "events") return "listEvents";
   return method === "POST" ? "createTurn" : "getTurn";
 }
 

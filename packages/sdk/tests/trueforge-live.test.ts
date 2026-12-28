@@ -11,7 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { pipeline } from "node:stream";
 
 import { TrueForge, type TrueForgeApi } from "@truefoundry/trueforge-sdk";
@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { TrueForgeAdapter, type TrueForgeAdapterOptions } from "../src/adapters/trueforge";
 import { createDeferred } from "../src/core/deferred";
 import { AGENT_ID, BandPlatform, person, type RecordingRestApi } from "./flows/support/bandPlatform";
+import { freePort, listenOnLoopback } from "./support/loopback";
 import { ScriptedModel, textOf } from "./support/scriptedModel";
 
 const URLS = (process.env.BAND_TRUEFORGE_LIVE_URLS ?? "").split(",").filter(Boolean);
@@ -80,7 +81,10 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
 
   async function bandAgent({ name, mcpPort }: SavedAgent, options: Partial<TrueForgeAdapterOptions> = {}, rest?: RecordingRestApi) {
     const adapter = new TrueForgeAdapter({ baseUrl: first, agent: name, bandAgentId: AGENT_ID, mcp: { connector: name, authToken: secret, port: mcpPort }, ...options });
-    return BandPlatform.join(adapter, PEOPLE, { rest, roomId: `room-${name}` });
+    const platform = await BandPlatform.start(adapter, PEOPLE, rest);
+    // Only the owner, so the agent can invite the others.
+    const room = await platform.room(`room-${name}`, [person(OWNER)]);
+    return { platform, room, [Symbol.asyncDispose]: () => platform[Symbol.asyncDispose]() };
   }
 
   const client = (url: string) => new TrueForge({ baseUrl: url });
@@ -93,6 +97,17 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
   async function lastTurn(roomId: string): Promise<TrueForgeApi.Turn> {
     const { id, lastTurnDetails } = await sessionOf(roomId);
     return (await client(second).sessions.getTurn(id, lastTurnDetails!.id)).data;
+  }
+
+  /** How each of the room's turns ended, oldest first. */
+  async function turnStates(roomId: string): Promise<string[]> {
+    const states: string[] = [];
+    let turn: TrueForgeApi.Turn | null = await lastTurn(roomId);
+    while (turn) {
+      states.unshift(turn.state.status);
+      turn = turn.previousTurnId === null ? null : (await client(second).sessions.getTurn(turn.sessionId, turn.previousTurnId)).data;
+    }
+    return states;
   }
 
   /** Answers the open approval of the room's turn through the other replica, as its owner would in the UI. */
@@ -142,17 +157,15 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
   ])("waits for an approval given through the other replica: $decision.status", async ({ decision, added }) => {
     await using live = await bandAgent(await savedAgent([ADD]));
     const { room, platform } = live;
-    await room.remove();
-    const quiet = await platform.room(`${room.id}-quiet`, [person(OWNER)]);
-    model.on(`invite-${decision.status}`, (_request, step) => step === 0 ? { call: ADD, args: { room_id: quiet.id, name: "helper" } } : { say: "all done" });
+    model.on(`invite-${decision.status}`, (_request, step) => step === 0 ? { call: ADD, args: { room_id: room.id, name: "helper" } } : { say: "all done" });
 
-    const id = await quiet.say(OWNER, `invite-${decision.status}`);
-    await quiet.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
-    await decide(quiet.id, decision);
+    const id = await room.say(OWNER, `invite-${decision.status}`);
+    await room.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
+    await decide(room.id, decision);
 
-    expect(await quiet.outcome(id)).toBe("processed");
+    expect(await room.outcome(id)).toBe("processed");
     expect(platform.rest.added.entries.map(({ participantId }) => participantId)).toEqual(added);
-    expect(quiet.messages.at(-1)?.content).toBe("all done");
+    expect(room.messages.at(-1)?.content).toBe("all done");
   });
 
   it("cancels a running turn on interrupt, and its late tool call does nothing", async () => {
@@ -213,6 +226,46 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
     expect((await lastTurn(after.room.id)).previousTurnId, "a second turn ran for the same message").toBeNull();
   });
 
+  it("carries one conversation through an approval, a Band restart and an interrupt, doing each thing once", async ({ onTestFinished }) => {
+    const agent = await savedAgent([ADD]);
+    const thinking = createDeferred<void>();
+    const never = createDeferred<void>();
+    onTestFinished(() => never.resolve());
+    const roomId = `room-${agent.name}`;
+    model.on("bring-in", ({ messages }, step) => {
+      if (step === 0) return { call: ADD, args: { room_id: roomId, name: "helper" } };
+      if (step === 1) return { call: SAY, args: { room_id: roomId, content: `invited: ${!/error|Forbidden/i.test(textOf(messages.at(-1)))}`, mentions: [OWNER] } };
+      return { say: "closing words" };
+    });
+    model.on("ponder", async () => {
+      thinking.resolve();
+      await never.promise;
+      return { say: "too late" };
+    });
+    model.on("summarize", ({ messages }) => ({ say: `asked: ${["bring-in", "ponder", "summarize"].filter((word) => messages.some((message) => message.role === "user" && textOf(message).includes(word))).join(", ")}` }));
+
+    const before = await bandAgent(agent);
+    const invited = await before.room.say(OWNER, "bring-in the helper");
+    await before.room.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
+    await before.platform.stop(0);
+
+    await using after = await bandAgent(agent, {}, before.platform.rest);
+    const { room, platform } = after;
+    await room.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
+    await decide(room.id, { status: "allow" });
+    expect(await room.outcome(invited)).toBe("processed");
+
+    const pondered = await room.say(OWNER, "ponder this");
+    await thinking.promise;
+    platform.control("interrupt", room.id);
+    expect(await room.outcome(pondered)).toBe("processed");
+
+    expect(await room.exchange(OWNER, "summarize please")).toEqual(["asked: bring-in, ponder, summarize"]);
+    expect(room.messages.map(({ content }) => content).filter((content) => !content.includes("Paused"))).toEqual(["invited: true", "asked: bring-in, ponder, summarize"]);
+    expect(platform.rest.added.entries.map(({ participantId }) => participantId)).toEqual(["helper"]);
+    expect(await turnStates(room.id), "one session holds one turn per message").toEqual(["done", "cancelled", "done"]);
+  });
+
   // Apart from the rest, whose replica it would take away.
   describe.skipIf(!CONTAINER)("when a replica dies", { concurrent: false }, () => {
     let service: ReplicaService;
@@ -231,17 +284,16 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
     it("finishes a turn paused there once it is approved on the other", async () => {
       await using live = await bandAgent(await savedAgent([ADD]), { baseUrl: service.url });
       const { room, platform } = live;
-      const quiet = await platform.room(`${room.id}-quiet`, [person(OWNER)]);
-      model.on("orphan-paused", (_request, step) => step === 0 ? { call: ADD, args: { room_id: quiet.id, name: "helper" } } : { say: "all done" });
+      model.on("orphan-paused", (_request, step) => step === 0 ? { call: ADD, args: { room_id: room.id, name: "helper" } } : { say: "all done" });
 
-      const id = await quiet.say(OWNER, "orphan-paused");
-      await quiet.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
+      const id = await room.say(OWNER, "orphan-paused");
+      await room.nextMessage(({ content }) => content.includes(`approval of ${ADD}`));
       execFileSync("docker", ["kill", CONTAINER!]);
-      await decide(quiet.id, { status: "allow" });
+      await decide(room.id, { status: "allow" });
 
-      expect(await quiet.outcome(id)).toBe("processed");
+      expect(await room.outcome(id)).toBe("processed");
       expect(platform.rest.added.entries).toHaveLength(1);
-      expect(quiet.messages.at(-1)?.content).toBe("all done");
+      expect(room.messages.at(-1)?.content).toBe("all done");
     });
 
     it("reports a turn that was running there instead of running it twice, and serves the next message", async () => {
@@ -269,7 +321,7 @@ describe.skipIf(URLS.length < 2)("TrueForge, live on two replicas", { concurrent
 /** One address in front of the replicas, as a Kubernetes Service is: each connection goes to the first that accepts it. */
 class ReplicaService {
   private readonly sockets = new Set<Socket>();
-  private constructor(private readonly server: Server) {}
+  private constructor(private readonly server: Server, public readonly url: string) {}
 
   public static async start(urls: readonly string[]): Promise<ReplicaService> {
     const server = createServer((client) => {
@@ -284,13 +336,8 @@ class ReplicaService {
         client.destroy();
       })();
     });
-    const service = new ReplicaService(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const service = new ReplicaService(server, await listenOnLoopback(server));
     return service;
-  }
-
-  public get url(): string {
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
   private track(socket: Socket): Socket {
@@ -307,12 +354,4 @@ class ReplicaService {
 
 async function reachable(url: string): Promise<void> {
   await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).ok).toBe(true), { timeout: 50_000, interval: 250 });
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
 }

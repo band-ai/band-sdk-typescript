@@ -5,25 +5,14 @@ import type { TrueForge, TrueForgeApi } from "@truefoundry/trueforge-sdk";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../contracts/toolSchemas";
 import { parseToolPayload } from "../../converters/shared";
 import { Deadline } from "../../core/deadline";
-import {
-  BandSdkError,
-  HTTP_BAD_REQUEST,
-  HTTP_REQUEST_TIMEOUT,
-  HTTP_SERVER_ERROR,
-  HTTP_TOO_MANY_REQUESTS,
-  RuntimeStateError,
-  statusCodeOf,
-} from "../../core/errors";
+import { BandSdkError, HTTP_TOO_MANY_REQUESTS, RuntimeStateError, statusCodeOf } from "../../core/errors";
 import type { Logger } from "../../core/logger";
 import type { PlatformMessage } from "../../runtime/types";
 import type { BandTurn } from "./turn";
+import { isRefusal, SINGLE_ATTEMPT } from "./requests";
+import { TurnEvents } from "./turnEvents";
 import { bandTurnOf } from "./turnInput";
 
-/** Turn creation and cancellation act, so a lost response is looked into rather than sent again. */
-const SINGLE_ATTEMPT = { maxRetries: 0 } as const;
-/** How long a silent stream is trusted before the stored turn is read and the stream reopened. */
-const STREAM_SILENCE_MS = 30_000;
-const STREAM_RETRY_MS = 250;
 const CANCEL_POLL_MS = 500;
 /** How far Band's and TrueForge's clocks may disagree when a message's turn is looked up. */
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -101,55 +90,39 @@ export class TrueForgeSessions {
 
   /** The replies `turn` tried to post, from its stored events. */
   public async replyAttempts(turn: Turn): Promise<ReplyAttempts> {
-    const closing = closingText(turn);
-    const attempts: ReplyAttempts = { contents: closing ? [closing] : [], declined: false };
-    for await (const event of await this.client.sessions.listTurnEvents(turn.sessionId, turn.id)) {
-      if (event.type !== "model.message") continue;
-      for (const call of event.toolCalls ?? []) {
-        // The model's name for a tool may differ from the one its server gave it.
-        const name = call.toolInfo.type === "mcp" ? call.toolInfo.name : call.function.name;
-        if (name === NO_REPLY_TOOL_NAME) attempts.declined = true;
-        if (name === SEND_MESSAGE_TOOL_NAME) attempts.contents.push(...sentContent(call.function.arguments));
-      }
-    }
-    return attempts;
+    const calls = toolCallsIn(await this.storedEvents(turn));
+    const argumentsOf = (tool: string) => calls.filter((call) => serverToolName(call) === tool).map((call) => call.function.arguments);
+    const contents = [closingText(turn), ...argumentsOf(SEND_MESSAGE_TOOL_NAME).map(sentContent)].filter(Boolean);
+    return { contents, declined: argumentsOf(NO_REPLY_TOOL_NAME).length > 0 };
   }
 
   /** What a paused turn waits for a person to do, in words, from its stored events. Empty when they do not say. */
   public async pendingRequests(turn: Turn): Promise<string[]> {
-    const toolNames = new Map<string, string>();
-    let pending: string[] = [];
     try {
-      for await (const event of await this.client.sessions.listTurnEvents(turn.sessionId, turn.id)) {
-        if (event.type === "model.message") event.toolCalls?.forEach((call) => toolNames.set(call.id, call.function.name));
-        if (event.type === "tool.approval_required") pending.push(...event.toolCalls.map(({ id }) => `approval of ${toolNames.get(id) ?? "a tool call"}`));
-        if (event.type === "tool.response_required") pending.push("an answer to its question");
-        if (event.type === "mcp.auth_required") pending.push(...event.mcpServers.map(({ name }) => `a sign-in to ${name}`));
-        if (event.type === "turn.update" && event.state.status === "running") pending = [];
-      }
+      const events = await this.storedEvents(turn);
+      const resumedAt = events.map((event) => event.type === "turn.update" && event.state.status === "running").lastIndexOf(true);
+      const toolNames = new Map(toolCallsIn(events).map((call) => [call.id, call.function.name]));
+      return events.slice(resumedAt + 1).flatMap((event) => requestsIn(event, toolNames));
     } catch (error) {
       this.logger.warn("trueforge_adapter.pending_requests_unread", { sessionId: turn.sessionId, turnId: turn.id, error });
+      return [];
     }
-    return pending;
   }
 
   /** Whether TrueForge failed `turn` while setting it up, such as when it could not reach a connector; then nothing happened yet. */
   public async failedToStart(turn: Turn): Promise<boolean> {
     if (turn.state.status !== "error") return false;
-    for await (const event of await this.client.sessions.listTurnEvents(turn.sessionId, turn.id)) {
-      if (event.type !== "turn.created" && event.type !== "turn.done") return false;
-    }
-    return true;
+    return (await this.storedEvents(turn)).every(({ type }) => type === "turn.created" || type === "turn.done");
   }
 
   /** Starts `turn`; a creation whose response was lost is looked up, never sent again. */
-  public async start(session: Session, turn: BandTurn, message: PlatformMessage, content: string, connector: string): Promise<Turn> {
+  public async start(session: Session, turn: BandTurn, content: string, connector: string): Promise<Turn> {
     try {
       const request = { ...SINGLE_ATTEMPT, headers: turn.requestHeaders(connector) };
       return (await this.client.sessions.createTurn(session.id, { input: [{ type: "user.message", content }] }, request)).data;
     } catch (error) {
       if (isRefusal(error)) throw error;
-      const { own } = await this.findTurns(session, message);
+      const { own } = await this.findTurns(session, turn.message);
       if (own && bandTurnOf(own)?.key === turn.key) return own;
       throw new BandSdkError("TrueForge did not confirm the turn was created, and it may still start. It was not sent again.", error);
     }
@@ -169,7 +142,7 @@ export class TrueForgeSessions {
       if (stored && !isOpen(stored)) return { ended: stored };
       if (stored && stored.state.status !== status) {
         status = stored.state.status;
-        follower.progressedAt = Date.now();
+        follower.noteProgress();
         await onStatus(status);
       }
       if (remaining() <= 0) return { timedOut: status };
@@ -221,6 +194,12 @@ export class TrueForgeSessions {
     return true;
   }
 
+  private async storedEvents(turn: Turn): Promise<TrueForgeApi.SessionEvent[]> {
+    const events: TrueForgeApi.SessionEvent[] = [];
+    for await (const event of await this.client.sessions.listTurnEvents(turn.sessionId, turn.id)) events.push(event);
+    return events;
+  }
+
   private async latestTurnId(sessionId: string): Promise<string | undefined> {
     return (await this.client.sessions.get(sessionId)).data.lastTurnDetails?.id;
   }
@@ -241,68 +220,31 @@ export class TrueForgeSessions {
   }
 }
 
-/** One turn's event stream, reopened where it stopped however often it drops. */
-class TurnEvents {
-  public progressedAt = Date.now();
-  private resumeFrom: string | undefined;
-  /** How many events of each id were taken in: a message and all its deltas share one. */
-  private readonly seen = new Map<string, number>();
+function toolCallsIn(events: readonly TrueForgeApi.SessionEvent[]): TrueForgeApi.ToolCall[] {
+  return events.flatMap((event) => event.type === "model.message" ? event.toolCalls ?? [] : []);
+}
 
-  public constructor(private readonly client: TrueForge, private readonly turn: Turn, private readonly logger: Logger) {}
-
-  /** Reads events until one changes the turn's state, or the stream drops, falls silent, or `remaining` runs out. */
-  public async untilStateChange(remaining: () => number, signal: AbortSignal): Promise<void> {
-    const request = new AbortController();
-    try {
-      const stream = await this.client.sessions.subscribeToTurn(
-        this.turn.sessionId,
-        this.turn.id,
-        // Not "after" it: that would leave out the rest of a message still being written.
-        this.resumeFrom === undefined ? {} : { fromEventId: this.resumeFrom },
-        { ...SINGLE_ATTEMPT, abortSignal: AbortSignal.any([signal, request.signal]) },
-      );
-      const events = stream[Symbol.asyncIterator]();
-      const replayed = new Map<string, number>();
-      for (;;) {
-        using silence = new Deadline(Math.min(STREAM_SILENCE_MS, Math.max(remaining(), 0)));
-        const reading = events.next();
-        reading.catch(() => undefined);
-        const next = await Promise.race([reading, silence.expired]);
-        if (!next) return;
-        if (next.done) break;
-        if (this.accept(next.value, replayed)) return;
-      }
-    } catch (error) {
-      signal.throwIfAborted();
-      // The place in the stream is gone: the next one starts over, and `accept` skips what was seen.
-      if (isRefusal(error)) this.resumeFrom = undefined;
-      this.logger.debug("trueforge_adapter.stream_dropped", { sessionId: this.turn.sessionId, turnId: this.turn.id, error });
-    } finally {
-      request.abort();
-    }
-    await delay(Math.min(STREAM_RETRY_MS, Math.max(remaining(), 0)), undefined, { signal }).catch(() => undefined);
-  }
-
-  /** Takes one event in; true when it is new and says the turn's state changed. `replayed` counts this stream's events by id. */
-  private accept(event: TrueForgeApi.TurnStreamingEvent, replayed: Map<string, number>): boolean {
-    this.resumeFrom = event.id;
-    const count = (replayed.get(event.id) ?? 0) + 1;
-    replayed.set(event.id, count);
-    if (count <= (this.seen.get(event.id) ?? 0)) return false;
-    this.seen.set(event.id, count);
-    this.progressedAt = Date.now();
-    return event.type === "turn.update" || event.type === "turn.done";
-  }
+/** A tool's name as its server gave it; the model may know it by another. */
+function serverToolName({ toolInfo, function: { name } }: TrueForgeApi.ToolCall): string {
+  return toolInfo.type === "mcp" ? toolInfo.name : name;
 }
 
 /** What a send call posts. Arguments that are not a JSON object hold nothing, as such a call never ran. */
-function sentContent(toolArguments: string): string[] {
+function sentContent(toolArguments: string): string {
   const content = parseToolPayload(toolArguments)?.content;
-  return typeof content === "string" && content.trim() ? [content.trim()] : [];
+  return typeof content === "string" ? content.trim() : "";
 }
 
-/** Whether TrueForge answered and refused, so the request had no effect; a server error, a timeout or silence says nothing. */
-function isRefusal(error: unknown): boolean {
-  const status = statusCodeOf(error);
-  return status !== undefined && status >= HTTP_BAD_REQUEST && status < HTTP_SERVER_ERROR && status !== HTTP_REQUEST_TIMEOUT;
+/** What `event` asks a person to do, in words. */
+function requestsIn(event: TrueForgeApi.SessionEvent, toolNames: ReadonlyMap<string, string>): string[] {
+  switch (event.type) {
+    case "tool.approval_required":
+      return event.toolCalls.map(({ id }) => `approval of ${toolNames.get(id) ?? "a tool call"}`);
+    case "tool.response_required":
+      return ["an answer to its question"];
+    case "mcp.auth_required":
+      return event.mcpServers.map(({ name }) => `a sign-in to ${name}`);
+    default:
+      return [];
+  }
 }

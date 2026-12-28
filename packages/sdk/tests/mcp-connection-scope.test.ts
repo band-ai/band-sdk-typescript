@@ -7,12 +7,11 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { SEND_MESSAGE_TOOL_NAME } from "../src/contracts/toolSchemas";
-import { createDeferred } from "../src/core/deferred";
 import { ValidationError } from "../src/core/errors";
 import { createBandMcpBackend } from "../src/mcp/backends";
 import type { McpConnectionResolver, McpConnectionScope } from "../src/mcp/connectionScope";
 import type { BandMcpServer } from "../src/mcp/server";
-import { FakeTools } from "./testUtils";
+import { CallHolds, expectMcpServerStopped, FakeTools } from "./testUtils";
 
 const TOKEN = "a-stable-secret";
 const WORK_HEADER = "x-work";
@@ -20,8 +19,11 @@ const SESSION_HEADER = "x-session";
 
 class RecordingTools extends FakeTools {
   public readonly sent: unknown[] = [];
+  /** Keeps a tool call running. */
+  public readonly holds = new CallHolds<[name: string]>();
 
   public override async executeToolCall(name: string, args: Record<string, unknown>): Promise<unknown> {
+    await this.holds.pass(name);
     this.sent.push(args.content);
     return super.executeToolCall(name, args);
   }
@@ -48,14 +50,16 @@ function resolverOf(work: readonly Work[]): McpConnectionResolver {
   };
 }
 
-async function serve(work: readonly Work[], authToken = TOKEN): Promise<URL> {
+async function startBackend(work: readonly Work[], authToken = TOKEN) {
   const backend = await createBandMcpBackend({
     kind: "http", enableMemoryTools: false, getToolsForRoom: () => undefined,
     http: { authToken, resolveConnection: resolverOf(work) },
   });
   onTestFinished(() => backend.stop());
-  return new URL((backend.server as BandMcpServer).url!);
+  return { backend, url: new URL((backend.server as BandMcpServer).url!) };
 }
+
+const serve = async (work: readonly Work[], authToken?: string): Promise<URL> => (await startBackend(work, authToken)).url;
 
 /** A remote client whose headers may change between requests, as they do between turns. */
 async function connect(url: URL, headers: Record<string, string>, token = TOKEN) {
@@ -159,23 +163,16 @@ describe("an MCP endpoint that binds connections to work", () => {
 
   it("stops at once although a client keeps its connection alive", async () => {
     const work = new Work("k1", "s1", "room-1");
-    const backend = await createBandMcpBackend({
-      kind: "http", enableMemoryTools: false, getToolsForRoom: () => undefined,
-      http: { authToken: TOKEN, resolveConnection: resolverOf([work]) },
-    });
-    const url = new URL((backend.server as BandMcpServer).url!);
-    const stuck = createDeferred<void>();
-    onTestFinished(() => stuck.resolve());
-    vi.spyOn(work.tools, "executeToolCall").mockImplementation(async () => { calling.resolve(); await stuck.promise; return {}; });
-    const calling = createDeferred<void>();
+    const { backend, url } = await startBackend([work]);
+    const held = work.tools.holds.hold((name) => name === SEND_MESSAGE_TOOL_NAME);
     const client = await connect(url, claims(work));
     const call = client.say("room-1", "slow").catch(() => undefined);
-    await calling.promise;
+    await held.sending;
 
     await backend.stop();
+    await expectMcpServerStopped(url.origin);
     await client.transport.close();
     await call;
-    await expect(fetch(url)).rejects.toThrow();
   });
 });
 

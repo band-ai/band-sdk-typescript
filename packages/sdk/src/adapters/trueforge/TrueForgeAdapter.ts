@@ -10,17 +10,16 @@ import { agentFailure, FAILURE_CODE_TIMEOUT, reportTurnFailure } from "../../cor
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
-import { predictStoredContent, type SentMention } from "../../client/rest/messageDelivery";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
-import { resolveMentions } from "../../runtime/formatters";
 import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
 import { trackNativeActivity } from "../../runtime/workingState";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import { replyToSender } from "../shared/replyToSender";
 import { assertWithinSetTimeoutBound } from "../shared/withTimeout";
-import { closingText, isOpen, TrueForgeSessions, type OpenStatus, type ReplyAttempts, type TurnLimits } from "./sessions";
+import { hasPosted } from "./earlierReply";
+import { closingText, isOpen, TrueForgeSessions, type OpenStatus, type TurnLimits } from "./sessions";
 import { BandTurn, claimTurn } from "./turn";
-import { bandTurnOf, renderTurnInput, replayLines } from "./turnInput";
+import { bandTurnOf, renderTurnInput, replayLines, type TurnInput } from "./turnInput";
 
 /** Above TrueForge's own 120-second limit on one MCP request, so a slow tool never looks like a stalled turn. */
 const DEFAULT_IDLE_TIMEOUT_MS = 150_000;
@@ -64,6 +63,13 @@ export interface TrueForgeMcpOptions {
   host?: string;
   /** Port to listen on. Default a free one. */
   port?: number;
+}
+
+/** What Band tells the agent along with a message. */
+interface RoomContext {
+  history: HistoryProvider;
+  participantsMessage: string | null;
+  contactsMessage: string | null;
 }
 
 /**
@@ -146,7 +152,7 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
   public async cancelTurn(roomId: string): Promise<boolean> {
     const turn = this.turns.get(roomId);
     if (!turn) return false;
-    this.cutMessages.set(roomId, turn.messageId);
+    this.cutMessages.set(roomId, turn.message.id);
     turn.cut("cancelled");
     return true;
   }
@@ -159,10 +165,10 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
     contactsMessage: string | null,
     { roomId }: { isSessionBootstrap: boolean; roomId: string },
   ): Promise<void> {
-    const turn = new BandTurn(roomId, message.id, tools);
+    const turn = new BandTurn(roomId, message, tools);
     this.turns.set(roomId, turn);
     try {
-      await this.runTurn(turn, message, tools, history, participantsMessage, contactsMessage);
+      await this.runTurn(turn, { history, participantsMessage, contactsMessage });
     } catch (error) {
       if (turn.signal.reason === "cancelled") {
         tools.turn.settle();
@@ -179,42 +185,37 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
     }
   }
 
-  private async runTurn(
-    turn: BandTurn,
-    message: PlatformMessage,
-    tools: TurnTools,
-    history: HistoryProvider,
-    participantsMessage: string | null,
-    contactsMessage: string | null,
-  ): Promise<void> {
+  /** Answers the message with the turn it already has in TrueForge, or with a new one. */
+  private async runTurn(turn: BandTurn, context: RoomContext): Promise<void> {
     const sessions = await this.sessions.get();
     const session = await sessions.open(turn.roomId);
     turn.sessionId = session.id;
-    const { latest, own } = await sessions.findTurns(session, message);
+    const { latest, own } = await sessions.findTurns(session, turn.message);
     turn.signal.throwIfAborted();
 
-    const wasCut = this.cutMessages.get(turn.roomId) === message.id;
+    const wasCut = this.cutMessages.get(turn.roomId) === turn.message.id;
     this.cutMessages.delete(turn.roomId);
     if (own && (!wasCut || own.state.status === "done")) {
       turn.key = bandTurnOf(own)?.key ?? turn.key;
-      const ended = await this.finish(sessions, turn, own, message, tools);
-      if (!(await sessions.failedToStart(ended))) return this.answerRecovered(sessions, ended, message, tools);
+      const ended = await this.finish(sessions, turn, own);
+      if (!(await sessions.failedToStart(ended))) return this.answerRecovered(sessions, turn, ended);
       turn.renewKey();
     }
 
     if (latest && isOpen(latest)) await this.endAbandoned(sessions, latest);
-    const input = {
-      message,
-      participantsMessage,
-      contactsMessage,
-      replay: latest === null ? replayLines(history, message, this.options.bandAgentId) : [],
-      isRetry: wasCut && own !== null,
-    };
+    const { history, participantsMessage, contactsMessage } = context;
+    const replay = latest === null ? replayLines(history, turn.message, this.options.bandAgentId) : [];
+    const input = { message: turn.message, participantsMessage, contactsMessage, replay, isRetry: wasCut && own !== null };
+    return this.answer(turn, await this.runNew(sessions, session, turn, input));
+  }
+
+  /** Runs a new TrueForge turn to its end, starting another only while they fail before they begin. */
+  private async runNew(sessions: TrueForgeSessions, session: TrueForgeApi.Session, turn: BandTurn, input: Omit<TurnInput, "key">): Promise<TrueForgeApi.Turn> {
     for (let attempt = 1; ; attempt += 1) {
       turn.signal.throwIfAborted();
-      const started = await sessions.start(session, turn, message, renderTurnInput({ ...input, key: turn.key }), this.connector);
-      const ended = await this.finish(sessions, turn, started, message, tools);
-      if (attempt === START_ATTEMPTS || !(await sessions.failedToStart(ended))) return this.answer(ended, message, tools, false);
+      const started = await sessions.start(session, turn, renderTurnInput({ ...input, key: turn.key }), this.connector);
+      const ended = await this.finish(sessions, turn, started);
+      if (attempt === START_ATTEMPTS || !(await sessions.failedToStart(ended))) return ended;
       this.logger.warn("trueforge_adapter.start_failed", { roomId: turn.roomId, sessionId: ended.sessionId, turnId: ended.id, attempt });
       await delay(START_RETRY_MS, undefined, { signal: turn.signal });
       turn.renewKey();
@@ -222,21 +223,23 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
   }
 
   /** Answers with a turn an earlier run of this agent started, unless that run already did. */
-  private async answerRecovered(sessions: TrueForgeSessions, ended: TrueForgeApi.Turn, message: PlatformMessage, tools: TurnTools): Promise<void> {
-    if (await this.isAnswered(await sessions.replyAttempts(ended), message, tools)) {
-      tools.turn.settle();
+  private async answerRecovered(sessions: TrueForgeSessions, turn: BandTurn, ended: TrueForgeApi.Turn): Promise<void> {
+    const { contents, declined } = await sessions.replyAttempts(ended);
+    if (declined || (await hasPosted(contents, this.options.bandAgentId, turn.message, turn.tools))) {
+      turn.tools.turn.settle();
       return;
     }
-    return this.answer(ended, message, tools, true);
+    return this.answer(turn, ended, { isRecovered: true });
   }
 
   /** Waits for a turn to end, cancelling one that runs out of time or that Band cut short. */
-  private async finish(sessions: TrueForgeSessions, turn: BandTurn, started: TrueForgeApi.Turn, message: PlatformMessage, tools: TurnTools): Promise<TrueForgeApi.Turn> {
-    const native = trackNativeActivity(tools, new Set());
+  private async finish(sessions: TrueForgeSessions, turn: BandTurn, started: TrueForgeApi.Turn): Promise<TrueForgeApi.Turn> {
+    const native = trackNativeActivity(turn.tools, new Set());
+    const logContext = { roomId: turn.roomId, sessionId: started.sessionId, turnId: started.id };
     const onStatus = async (status: OpenStatus): Promise<void> => {
       if (status === "running") return native.endWait(started.id);
       native.wait(started.id);
-      await this.announcePause(await sessions.pendingRequests(started), started, message, tools);
+      await this.announcePause(turn, started, await sessions.pendingRequests(started));
     };
     try {
       for (;;) {
@@ -247,11 +250,11 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
         // It may have finished just before the cancel; then its answer stands.
         if (final?.state.status === "done") return final;
         turn.revoke("timed out");
-        return await reportTurnFailure(tools, this.timeoutFailure(result.timedOut, final !== null), this.logger, { roomId: turn.roomId, sessionId: started.sessionId, turnId: started.id });
+        return await reportTurnFailure(turn.tools, this.timeoutFailure(result.timedOut, final !== null), this.logger, logContext);
       }
     } catch (error) {
       if (turn.signal.reason === "cancelled" && !(await sessions.cancel(started))) {
-        this.logger.warn("trueforge_adapter.cancel_unconfirmed", { roomId: turn.roomId, sessionId: started.sessionId, turnId: started.id });
+        this.logger.warn("trueforge_adapter.cancel_unconfirmed", logContext);
       }
       throw error;
     } finally {
@@ -260,36 +263,15 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
   }
 
   /** Relays what an ended turn said, or fails the message the way the turn failed. */
-  private async answer(ended: TrueForgeApi.Turn, message: PlatformMessage, tools: TurnTools, isRecovered: boolean): Promise<void> {
-    const { state } = ended;
-    if (state.status !== "done") {
-      const reason = state.status === "error" ? state.message : `it was cancelled${state.status === "cancelled" ? ` (${state.reason})` : ""}`;
+  private async answer({ message, tools }: BandTurn, ended: TrueForgeApi.Turn, { isRecovered = false } = {}): Promise<void> {
+    if (ended.state.status !== "done") {
       const advice = isRecovered ? " It was not run again, since it may already have acted. Send a new message to continue." : "";
-      return reportTurnFailure(tools, this.failure(`The TrueForge turn failed: ${reason}${advice}`), this.logger, { sessionId: ended.sessionId, turnId: ended.id });
+      return reportTurnFailure(tools, this.failure(`The TrueForge turn failed: ${failureReason(ended)}${advice}`), this.logger, { sessionId: ended.sessionId, turnId: ended.id });
     }
     const text = closingText(ended);
     // A turn recovered with nothing to say may have acted before this agent was watching.
     if (isRecovered && !text) tools.turn.settle();
     await relayReply(tools, text, [{ id: message.senderId }]);
-  }
-
-  /** Whether an earlier run of this agent already posted one of `attempts` in the room, or the turn declined to reply. */
-  private async isAnswered({ contents, declined }: ReplyAttempts, message: PlatformMessage, tools: TurnTools): Promise<boolean> {
-    if (declined) return true;
-    if (contents.length === 0) return false;
-    if (!tools.readRoomHistory) throw new UnsupportedFeatureError("The room's history can't be read, so an earlier reply can't be ruled out");
-    const isLater = ({ createdAt }: PlatformMessage) => createdAt.getTime() >= message.createdAt.getTime();
-    const isAttempt = (entry: PlatformMessage) =>
-      entry.senderId === this.options.bandAgentId && entry.messageType === "text" && contents.some((attempt) => isStoredAs(attempt, entry));
-    let cursor: string | undefined;
-    for (;;) {
-      const page = await tools.readRoomHistory(cursor === undefined ? {} : { cursor });
-      // The turn's own message is pinned to the top of every page.
-      const posted = page.messages.filter(({ id }) => id !== message.id);
-      if (posted.some((entry) => isLater(entry) && isAttempt(entry))) return true;
-      if (page.nextCursor === null || !posted.every(isLater)) return false;
-      cursor = page.nextCursor;
-    }
   }
 
   /** Ends a turn no message waits on any more. TrueForge would cancel it unseen when the next one starts. */
@@ -302,13 +284,13 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
     }
   }
 
-  private async announcePause(waitingFor: readonly string[], turn: TrueForgeApi.Turn, message: PlatformMessage, tools: TurnTools): Promise<void> {
+  private async announcePause({ message, tools }: BandTurn, paused: TrueForgeApi.Turn, waitingFor: readonly string[]): Promise<void> {
     const need = waitingFor.length > 0 ? waitingFor.join(", ") : "an approval or an answer";
     const minutes = Math.ceil(this.limits.pauseTimeoutMs / MS_PER_MINUTE);
-    const notice = `${NOTICE_PREFIX} Paused, waiting for ${need}. Only the user who owns session ${turn.sessionId} can respond, in TrueForge. The turn is cancelled if nobody does within ${minutes} min.`;
+    const notice = `${NOTICE_PREFIX} Paused, waiting for ${need}. Only the user who owns session ${paused.sessionId} can respond, in TrueForge. The turn is cancelled if nobody does within ${minutes} min.`;
     // The turn goes on without the notice: whoever owns the session still sees the request in TrueForge.
     await replyToSender(tools, notice, message.senderId).catch((error: unknown) => {
-      this.logger.warn("trueforge_adapter.pause_notice_failed", { roomId: message.roomId, turnId: turn.id, error });
+      this.logger.warn("trueforge_adapter.pause_notice_failed", { roomId: message.roomId, turnId: paused.id, error });
     });
   }
 
@@ -331,9 +313,14 @@ export class TrueForgeAdapter extends SimpleAdapter<HistoryProvider, TurnTools> 
   }
 }
 
-/** Whether `stored` is the post `sent` as a room's history shows it: Band rewrites its mentions, or puts them in front. */
-function isStoredAs(sent: string, { content, metadata }: PlatformMessage): boolean {
-  const mentions = (Array.isArray(metadata.mentions) ? metadata.mentions : []) as SentMention[];
-  const stored = predictStoredContent(sent, mentions);
-  return [stored, resolveMentions(stored, metadata)].some((form) => form.trim() === content.trim());
+/** Why a turn ended without an answer, as TrueForge gives it. */
+function failureReason({ state }: TrueForgeApi.Turn): string {
+  switch (state.status) {
+    case "error":
+      return state.message;
+    case "cancelled":
+      return `it was cancelled (${state.reason})`;
+    default:
+      return "it was cancelled";
+  }
 }

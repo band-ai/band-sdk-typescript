@@ -1,7 +1,8 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { json } from "node:stream/consumers";
 
 import { RecordLog } from "../testUtils";
+import { listenOnLoopback } from "./loopback";
 
 export interface ModelMessage {
   readonly role: string;
@@ -12,6 +13,11 @@ export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   /** The names of the tools the agent offered. */
   readonly tools: readonly string[];
+}
+
+interface ChatRequest {
+  messages?: ModelMessage[];
+  tools?: Array<{ function: { name: string } }>;
 }
 
 /** What the model does next: call one tool, or say something and end its turn. */
@@ -28,21 +34,13 @@ export class ScriptedModel implements AsyncDisposable {
   private readonly scripts = new Map<string, ModelScript>();
   private calls = 0;
 
-  private constructor(private readonly server: Server) {}
+  private readonly server: Server = createServer((request, response) => void json(request).then((body) => this.answer(body as ChatRequest, response)));
+  public port = 0;
 
   public static async start(): Promise<ScriptedModel> {
-    const server = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => chunks.push(chunk));
-      request.on("end", () => void model.answer(JSON.parse(Buffer.concat(chunks).toString() || "{}"), response));
-    });
-    const model = new ScriptedModel(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const model = new ScriptedModel();
+    model.port = Number(new URL(await listenOnLoopback(model.server)).port);
     return model;
-  }
-
-  public get port(): number {
-    return (this.server.address() as AddressInfo).port;
   }
 
   /** Runs `script` for every turn whose newest user message contains `word`. */
@@ -50,7 +48,7 @@ export class ScriptedModel implements AsyncDisposable {
     this.scripts.set(word, script);
   }
 
-  private async answer(body: { messages?: ModelMessage[]; tools?: Array<{ function: { name: string } }> }, response: ServerResponse): Promise<void> {
+  private async answer(body: ChatRequest, response: ServerResponse): Promise<void> {
     const request: ModelRequest = { messages: body.messages ?? [], tools: (body.tools ?? []).map((tool) => tool.function.name) };
     this.requests.record(request);
     const newest = request.messages.map(({ role }) => role).lastIndexOf("user");
