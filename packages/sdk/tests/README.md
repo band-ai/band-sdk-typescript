@@ -38,12 +38,15 @@ The common ones. If yours is not here, look through the folder above before writ
 |---|---|
 | A whole agent on a fake Band | `BandPlatform` in `fakes/band/bandPlatform.ts` |
 | The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
+| Adapter tools with a `band_send_message` schema, recording the calls run | `ToolSchemaFakeTools` in `fakes/band/toolSchemaFakeTools.ts` |
 | The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
+| An OpenCode agent in a room on a fake Band, with its own fake server | `opencodeRoom()` in `utils/opencodeRoom.ts` |
 | A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
 | A REST API seeded with people, contacts and memories | `SeededRestApi` in `fakes/band/seededRestApi.ts` |
 | To assert the exact REST request a tool sends | `SpyRestApi` in `fakes/band/spyRestApi.ts` |
 | The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
 | A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
+| The `phoenix` package's `Socket` and `Channel` under the real transport | `FakeSocket`, `FakeChannel` in `fakes/band/fakePhoenixSocket.ts`, loaded with `await vi.hoisted(() => import(...))` |
 | A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
 | A Band tools server with no URL to give an agent | `addresslessMcpBackend()` in `fakes/band/addresslessMcpBackend.ts` |
 | Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
@@ -53,6 +56,13 @@ The common ones. If yours is not here, look through the folder above before writ
 | An ACP connection made of spies | `buildMockConnection()` in `fakes/agents/mockAcpConnection.ts` |
 | A Codex app-server that plays one scripted turn | `ScriptedCodexClient` in `fakes/agents/scriptedCodexClient.ts` |
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
+| The frames a Claude CLI turn streams | `systemInit()`, `assistant()`, `result()` in `fakes/agents/claudeCliFrames.ts` |
+| A Claude CLI agent on a fake Band, and its turn's Band MCP server | `started()`, `callBand()` in `utils/claudeCliTurn.ts` |
+| The messages a Claude SDK query streams | `streamFrom()`, `assistantText()`, `success()` in `fakes/agents/claudeSdkStream.ts` |
+| A Claude SDK turn's Band MCP server, called as Claude Code would | `callBandTool()`, `startMessage()` in `utils/claudeSdkTurn.ts` |
+| A Codex app-server client that replays scripted events | `FakeCodexClient` in `fakes/agents/fakeCodexClient.ts` |
+| The events a Codex turn streams | `scriptedTurnEvents()` in `fakes/agents/codexTurnEvents.ts` |
+| A Letta client that replays scripted responses | `FakeLettaClient`, `assistantResponse()` in `fakes/agents/fakeLettaClient.ts` |
 | Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
 | A tool-calling model that records its requests | `CaptureToolCallingModel` in `fakes/agents/captureToolCallingModel.ts` |
 | To check that a turn ends correctly | `describeTurnOutcomeContract()` in `contracts/turnOutcomeContract.ts` |
@@ -69,6 +79,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | A temporary folder | `tmpRoot()` in `utils/tempWorkspace.ts` |
 | A spy logger | `makeLoggerSpy()` in `utils/loggerSpy.ts` |
 | Turn-journal files and faults | `utils/turnJournalSupport.ts` |
+| A journaling agent on a fake Band: start it, seed and read its room journal | `startProcess()`, `journalRecords()` in `utils/turnJournalRuntime.ts` |
 | Recorded provider traffic | `../fixtures/claudeCaptures.ts`, `../fixtures/providerTraces.ts` |
 
 `tests/baseline/` is the live baseline suite: scenarios against the real Band
