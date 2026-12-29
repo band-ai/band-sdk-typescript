@@ -25,6 +25,22 @@ const NATIVE_TOOL = "run_test";
 const sse = (event: unknown): string => `data: ${JSON.stringify(event)}\n\n`;
 const nativeToolCall = (id: string, args = "{}") => ({ message_type: "tool_call_message", tool_call: { name: NATIVE_TOOL, arguments: args, tool_call_id: id } });
 
+/** What Letta receives for one live room message. */
+async function contentSentToLetta(content: string, senderName: string | null): Promise<string | undefined> {
+  const client = new FakeLettaClient();
+  client.responseBatches.push(assistantResponse("Got it"));
+  const adapter = new LettaAdapter({ clientFactory: async () => client });
+  await adapter.onStarted("Agent", "An agent");
+
+  await adapter.onMessage({ ...makeMessage(content, "room-sender"), senderName }, new FakeTools(), [], null, null, {
+    isSessionBootstrap: false,
+    roomId: "room-sender",
+  });
+
+  const sent = client.messageCreateCalls[0].params.messages?.[0] as { content?: string } | undefined;
+  return sent?.content;
+}
+
 describe("Letta generated step stream", () => {
   it.each(["error", "cleanup"])("releases the real SSE stream and owned agent on %s", async (ending) => {
     const release = createDeferred();
@@ -1013,18 +1029,13 @@ describe("LettaAdapter", () => {
     { senderName: null, content: "@[[]] empty and @[[a]b]] broken", expected: "@[[]] empty and @[[a]b]] broken" },
     { senderName: null, content: "@[[a]x @[[b]] after a broken one", expected: "@[[a]x  after a broken one" },
   ])("sends \"$content\" as \"$expected\" (sender: $senderName)", async ({ senderName, content, expected }) => {
-    const client = new FakeLettaClient();
-    client.responseBatches.push(assistantResponse("Got it"));
-    const adapter = new LettaAdapter({ clientFactory: async () => client });
-    await adapter.onStarted("Agent", "An agent");
+    expect(await contentSentToLetta(content, senderName)).toBe(expected);
+  });
 
-    await adapter.onMessage({ ...makeMessage(content, "room-sender"), senderName }, new FakeTools(), [], null, null, {
-      isSessionBootstrap: false,
-      roomId: "room-sender",
-    });
-
-    const sent = client.messageCreateCalls[0].params.messages?.[0] as { content?: string } | undefined;
-    expect(sent?.content).toBe(expected);
+  it("sends a message with many unclosed mentions without stalling", { timeout: 1_000 }, async () => {
+    const content = "@[[".repeat(100_000);
+    // Compared as a boolean: a failed `toBe` would print the whole message.
+    expect(await contentSentToLetta(content, null) === content).toBe(true);
   });
 
   it("returns a structured error and logs warning for malformed tool arguments JSON", async () => {

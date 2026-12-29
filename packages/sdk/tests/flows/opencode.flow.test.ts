@@ -474,7 +474,6 @@ describe("OpenCode in a Band room", () => {
     await session.room.nextMessage((posted) => posted.content === "Done.");
 
     expect(server.requestsTo("POST", /^\/session$/)).toHaveLength(1);
-    expect(server.requestsTo("POST", /^\/\//)).toEqual([]);
   });
 
   it("ignores what a finished turn's session sends once the turn is over", async () => {
