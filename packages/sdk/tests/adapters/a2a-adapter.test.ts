@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { A2AAdapter } from "../../src/adapters/a2a/A2AAdapter";
 import { A2AHistoryConverter, buildA2AAuthHeaders } from "../../src/adapters/a2a/types";
 import { RecoverableTurnError } from "../../src/core/errors";
-import { FakeTools, makeMessage, expectTurnFailed } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
 
 function streamFrom<T>(items: T[]): AsyncGenerator<T, void> {
   return (async function* generator(): AsyncGenerator<T, void> {

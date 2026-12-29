@@ -3,8 +3,9 @@ import { expect, it } from "vitest";
 
 import { JournalPublicationError } from "../../src/runtime/journal/errors";
 import { PublicationEngine } from "../../src/runtime/journal/publication";
-import { makeLoggerSpy, tmpRoot } from "../support/testUtils";
-import { ROOM, generationIn, openRoom } from "../support/turnJournalSupport";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { tmpRoot } from "../support/utils/tempWorkspace";
+import { ROOM, generationIn, openRoom } from "../support/utils/turnJournalSupport";
 
 it("logs Band's refusal of a reply when the refusal's record cannot land", async () => {
   const { generation } = await generationIn(tmpRoot());

@@ -8,9 +8,9 @@ import type { FrameworkAdapter } from "../../src/contracts/protocols";
 import { createDeferred } from "../../src/core/deferred";
 import { UnsupportedFeatureError } from "../../src/core/errors";
 import { BandLink } from "../../src/platform/BandLink";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
-import { tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 const ALLOW_ONCE: PermissionOption = { kind: "allow_once", optionId: "allow", name: "Allow" };

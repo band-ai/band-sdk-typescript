@@ -13,9 +13,10 @@ import type { PlatformMessageLike, RoomHistoryPage } from "../../src/contracts/p
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import type { McpToolRegistration } from "../../src/mcp/registrations";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { BandPlatform, person } from "../support/bandPlatform";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
-import { FakeRestApi, tmpRoot } from "../support/testUtils";
+import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 

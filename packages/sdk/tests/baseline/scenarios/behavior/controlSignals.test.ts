@@ -15,7 +15,7 @@ import { GenericAdapter } from "../../../../src/index";
 import type { AgentEvent } from "../../../../src/contracts/events";
 import { NO_REPLY_TOOL_NAME } from "../../../../src/contracts/toolSchemas";
 import { createDeferred } from "../../../../src/core/deferred";
-import { RecordLog } from "../../../support/testUtils";
+import { RecordLog } from "../../../support/utils/recordLog";
 import { Agents, type RunningAgent } from "../../toolkit/agents";
 import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
 import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";

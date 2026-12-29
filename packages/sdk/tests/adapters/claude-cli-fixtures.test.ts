@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { captured, capturedMeta, fixturesRoot, listScenarios, type Frame } from "../support/claudeCaptures";
+import { captured, capturedMeta, fixturesRoot, listScenarios, type Frame } from "../fixtures/claudeCaptures";
 
 /**
  * These fixtures are committed as public evidence of a real CLI's protocol, so

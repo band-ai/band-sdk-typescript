@@ -8,7 +8,8 @@ import { createCodexAgent } from "../../examples/codex/01_basic_agent";
 import { generateTomPrompt } from "../../examples/prompts/characters";
 import type { ClaudeSDKQuery } from "../../src/adapters/claude-sdk/ClaudeSDKAdapter";
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, makeMessage } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 function claudeSuccessStream(sessionId = "session-example"): ReturnType<ClaudeSDKQuery> {
   return (async function* generator() {

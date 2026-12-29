@@ -5,8 +5,9 @@ import { GeminiAdapter } from "../../src/adapters/gemini/GeminiAdapter";
 import { SYNTHETIC_CONTACT_EVENTS_SENDER_ID, SYNTHETIC_SENDER_TYPE } from "../../src/contracts/protocols";
 import type { HistoryProvider } from "../../src/runtime";
 import { MEMORY_SECTION } from "../../src/runtime/prompts";
-import { geminiCall, geminiResponse } from "../support/geminiResponses";
-import { FakeTools, makeMessage } from "../support/testUtils";
+import { geminiCall, geminiResponse } from "../support/fakes/agents/geminiResponses";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 const POLICY = "Keep confidential information private. Reply briefly.";
 const PARTICIPANTS = "Participants: @jane, @bob and @owner/helper.";

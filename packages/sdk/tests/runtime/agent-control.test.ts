@@ -12,9 +12,10 @@ import type { ContactEventConfig, SessionConfig } from "../../src/runtime/types"
 import { MS_PER_SECOND } from "../../src/core/deadline";
 import { createDeferred } from "../../src/core/deferred";
 import { RuntimeStateError } from "../../src/core/errors";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
-import { RecordLog, tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { RecordLog } from "../support/utils/recordLog";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM_A = "room-a";
 const ROOM_B = "room-b";

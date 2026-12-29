@@ -8,8 +8,9 @@ import { BandLink } from "../../src/platform/BandLink";
 import { WorkingStateReporter } from "../../src/runtime/workingState";
 import { parseSessionConfig } from "../../src/runtime/types";
 import { createDeferred } from "../../src/core/deferred";
-import { FakeTransport, RecordLog } from "../support/testUtils";
-import { buildFakeRestAdapter } from "../support/fakeRestAdapter";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { RecordLog } from "../support/utils/recordLog";
+import { buildFakeRestAdapter } from "../support/fakes/band/fakeRestAdapter";
 
 afterEach(() => vi.useRealTimers());
 

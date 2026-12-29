@@ -5,7 +5,8 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, makeMessage } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 const SDK_ROOT = resolve(__dirname, "../..");
 const distIndex = resolve(SDK_ROOT, "dist/index.js");

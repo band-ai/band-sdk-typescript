@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../src/core/deferred";
 import type { Logger } from "../../src/core/logger";
 import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixChannelsTransport";
-import { FakePhoenixPeer } from "../support/fakePhoenixPeer";
-import { RecordLog, fastSessionPolicy } from "../support/testUtils";
+import { FakePhoenixPeer } from "../support/fakes/band/fakePhoenixPeer";
+import { RecordLog } from "../support/utils/recordLog";
+import { fastSessionPolicy } from "../support/utils/wireClock";
 
 const optional = "optional:room";
 const chat = "chat_room:room";

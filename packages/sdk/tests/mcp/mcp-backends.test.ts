@@ -4,7 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createBandMcpBackend } from "../../src/mcp/backends";
-import { FakeRestApi, FakeTools } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTools } from "../support/fakes/band/fakeTools";
 
 describe("createBandMcpBackend", () => {
   const backends: Array<{ stop(): Promise<void> }> = [];

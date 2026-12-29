@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createDeferred } from "../../src/core/deferred";
 import { Limiter } from "../../src/core/singleFlight";
-import { flushMicrotasks } from "../support/turnJournalSupport";
+import { flushMicrotasks } from "../support/utils/turnJournalSupport";
 
 describe("Limiter", () => {
   it("counts the waiter a freed slot wakes, so a newcomer after it waits its turn", async () => {

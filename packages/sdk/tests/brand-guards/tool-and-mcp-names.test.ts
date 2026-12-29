@@ -30,7 +30,7 @@ import { buildSingleContextRegistrations } from "../../src/mcp/registrations";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
 import { RestFacade } from "../../src/client/rest/RestFacade";
 import type { RestApi } from "../../src/client/rest/types";
-import { makeRoster } from "../support/testUtils";
+import { makeRoster } from "../support/utils/messages";
 import { isToolExecutorError } from "../../src/contracts/protocols";
 import { FakeAgentTools } from "../../src/testing/FakeAgentTools";
 import { createBandSdkMcpServer } from "../../src/mcp/sdk";

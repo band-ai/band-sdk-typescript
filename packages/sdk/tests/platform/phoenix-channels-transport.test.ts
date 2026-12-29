@@ -6,7 +6,7 @@ import { RuntimeStateError, TransportError } from "../../src/core/errors";
 import { BandLink } from "../../src/platform/BandLink";
 import { WebSocketDisconnectError } from "../../src/platform/streaming/disconnectReason";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
-import { FakeRestApi } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
 
 const phoenixMock = vi.hoisted(() => {
   type Outcome = "ok" | "error" | "timeout" | "pending";

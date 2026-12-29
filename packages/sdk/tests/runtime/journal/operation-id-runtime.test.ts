@@ -15,11 +15,13 @@ import { UNKNOWN_OPERATION_MESSAGES } from "../../../src/runtime/journal/operati
 import { OperationConflictError, OperationIdError, OperationUnsupportedError } from "../../../src/runtime/journal/operations";
 import type { SessionConfig } from "../../../src/runtime/types";
 import type { AgentEvent } from "../../../src/contracts/events";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/bandPlatform";
-import { MISSING_REPLY, RecordLog, tmpRoot } from "../../support/testUtils";
-import { openBridge } from "../../support/mcpBridges";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
+import { MISSING_REPLY } from "../../support/utils/failures";
+import { RecordLog } from "../../support/utils/recordLog";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
+import { openBridge } from "../../support/utils/mcpBridges";
 import { hasErrorCode } from "../../../src/runtime/journal/records";
-import { IDENTITY, diskFull, holdJournalAppend, interceptJournalAppends, landedJournalRecords, recordTypes, roomFile } from "../../support/turnJournalSupport";
+import { IDENTITY, diskFull, holdJournalAppend, interceptJournalAppends, landedJournalRecords, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
 
 const OWNER = "owner";
 const ROOM = "room-1";

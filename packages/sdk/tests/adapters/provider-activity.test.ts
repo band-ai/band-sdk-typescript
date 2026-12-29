@@ -13,11 +13,11 @@ import type { FrameworkAdapter } from "../../src/contracts/protocols";
 import { SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import type { CustomToolDef } from "../../src/runtime/tools/customTools";
 import { createDeferred, type Deferred } from "../../src/core/deferred";
-import { BandPlatform, person } from "../support/bandPlatform";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { geminiCall, geminiResponse } from "../support/geminiResponses";
-import { activityWhileProviderFails } from "../support/providerFailure";
-import { createFakeGoogleAdkSdk, createRealEventGoogleAdkSdk } from "../support/fakeGoogleAdkSdk";
+import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { geminiCall, geminiResponse } from "../support/fakes/agents/geminiResponses";
+import { activityWhileProviderFails } from "../support/utils/activityWhileProviderFails";
+import { createFakeGoogleAdkSdk, createRealEventGoogleAdkSdk } from "../support/fakes/agents/fakeGoogleAdkSdk";
 
 const NAME = "lookup_weather";
 const MARKER = "private-argument-sentinel";

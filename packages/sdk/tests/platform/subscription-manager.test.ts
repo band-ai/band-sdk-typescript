@@ -4,7 +4,7 @@ import { chatRoomTopic, roomParticipantsTopic, agentRoomsTopic } from "@band-ai/
 import { SubscriptionManager } from "../../src/platform/SubscriptionManager";
 import { RuntimeStateError } from "../../src/core/errors";
 import type { TopicHandlers } from "../../src/platform/streaming/transport";
-import { FakeTransport } from "../support/testUtils";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
 
 const NO_HANDLERS: TopicHandlers = {};
 const ROOM_HANDLERS = { chat: NO_HANDLERS, participants: NO_HANDLERS };

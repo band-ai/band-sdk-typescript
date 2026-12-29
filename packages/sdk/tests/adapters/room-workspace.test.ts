@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { ValidationError } from "../../src/core/errors";
 import { RoomWorkspaces } from "../../src/adapters/shared/roomWorkspace";
-import { roomWorkspacePath, tmpRoot } from "../support/testUtils";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
 
 describe("RoomWorkspaces", () => {
   it("creates each room's folder under <cwd>/.band-workspaces", () => {

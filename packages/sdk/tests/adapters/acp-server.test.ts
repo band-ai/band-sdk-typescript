@@ -13,7 +13,9 @@ import {
   type AnyMessage,
 } from "@agentclientprotocol/sdk";
 import { FAILURE_EVENT_TYPE, FAILURE_METADATA_KEY } from "../../src/contracts/protocols";
-import { FakeRestApi, FakeTools, makeMessage } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 describe("ACPServer", () => {
   it("handles an in-memory ACP client session over the official SDK transport", async () => {

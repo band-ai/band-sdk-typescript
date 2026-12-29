@@ -15,9 +15,10 @@ import {
   type ClaudeProcessOptions,
 } from "../../src/adapters/claude-cli";
 import type { Logger } from "../../src/core/logger";
-import { fakeClaudeProcesses, initResponse, type FakeClaude } from "../support/fakeClaudeCli";
-import { addressed, captured, capturedStdin, turnFrames, type Frame } from "../support/claudeCaptures";
-import { makeLoggerSpy, tmpRoot, type LoggerSpy } from "../support/testUtils";
+import { fakeClaudeProcesses, initResponse, type FakeClaude } from "../support/fakes/agents/fakeClaudeCli";
+import { addressed, captured, capturedStdin, turnFrames, type Frame } from "../fixtures/claudeCaptures";
+import { type LoggerSpy, makeLoggerSpy } from "../support/utils/loggerSpy";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 function processOptions(logger: Logger): ClaudeProcessOptions {
   return { command: ["claude", "--print", "--input-format", "stream-json"], cwd: tmpRoot(), logger };

@@ -5,7 +5,9 @@ import { FAILURE_EVENT_TYPE, FAILURE_METADATA_KEY } from "../../src/contracts/pr
 import {
   BandACPServerAdapter,
 } from "../../src/adapters/acp";
-import { FakeRestApi, FakeTools, makeMessage } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 function makeFailure(content: string, roomId: string, metadata: Record<string, unknown> = {}) {
   return { ...makeMessage(content, roomId, metadata), messageType: FAILURE_EVENT_TYPE }

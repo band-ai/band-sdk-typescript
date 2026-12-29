@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXAMPLE_ENTRY_SCRIPTS,
   expectGuardedExampleEntry,
-} from "../support/exampleEntryScripts";
+} from "./support/exampleEntryScripts";
 
 describe("example entry scripts", () => {
   it.each(EXAMPLE_ENTRY_SCRIPTS)(

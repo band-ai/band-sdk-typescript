@@ -7,10 +7,13 @@ import { describe, expect, it, vi } from "vitest";
 import { ACPClientAdapter, type ACPClientAdapterOptions } from "../../src/adapters/acp";
 import { createSubprocessConnection } from "../../src/adapters/acp/ACPRoomAgent";
 import { BandACPClient } from "../../src/adapters/acp/client";
-import { runAcpTurn } from "../support/acpTurn";
-import { FakeTools, expectTurnFailed, findFailureEvent, makeLoggerSpy, roomWorkspacePath, tmpRoot } from "../support/testUtils";
+import { runAcpTurn } from "../support/utils/acpTurn";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, findFailureEvent } from "../support/utils/failures";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
 
-const fakeAcpAgentPath = fileURLToPath(new URL("../fixtures/fakeAcpAgent.mjs", import.meta.url))
+const fakeAcpAgentPath = fileURLToPath(new URL("../support/child-programs/fakeAcpAgent.mjs", import.meta.url))
 const MISSING_BINARY = "/nonexistent-band-agent"
 // Well past the OS pipe buffer (64 KiB on Linux and macOS).
 const STDERR_FLOOD_BYTES = 256 * 1024

@@ -5,7 +5,7 @@
  */
 import { test } from "vitest";
 
-import { agent, BandPlatform, person, type BandRoom, type PlatformParticipant } from "../../../../../packages/sdk/tests/support/bandPlatform";
+import { agent, BandPlatform, person, type BandRoom, type PlatformParticipant } from "../../../../../packages/sdk/tests/support/fakes/band/bandPlatform";
 import { ClaudeCodeSession, linkTo } from "./claudeCode";
 
 export const OWNER = "owner-1";

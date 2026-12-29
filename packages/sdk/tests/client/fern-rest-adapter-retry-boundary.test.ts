@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SUSTAINED_429 } from "../support/fakeFetchServer";
-import { buildFakeRestAdapter } from "../support/fakeRestAdapter";
-import { settleThroughRetries } from "../support/settleThroughRetries";
+import { SUSTAINED_429 } from "../support/fakes/band/fakeFetchServer";
+import { buildFakeRestAdapter } from "../support/fakes/band/fakeRestAdapter";
+import { settleThroughRetries } from "../support/utils/settleThroughRetries";
 
 /**
  * Mocking the client method directly only proves the adapter calls it the

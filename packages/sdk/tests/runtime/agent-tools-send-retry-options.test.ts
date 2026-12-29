@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FernRestAdapter } from "../../src/client/rest/FernRestAdapter";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
 import { ContactCallbackTools } from "../../src/runtime/tools/ContactCallbackTools";
-import { SUSTAINED_429 } from "../support/fakeFetchServer";
-import { buildFakeRestAdapter } from "../support/fakeRestAdapter";
-import { settleThroughRetries } from "../support/settleThroughRetries";
+import { SUSTAINED_429 } from "../support/fakes/band/fakeFetchServer";
+import { buildFakeRestAdapter } from "../support/fakes/band/fakeRestAdapter";
+import { settleThroughRetries } from "../support/utils/settleThroughRetries";
 
 /**
  * `mergeOptions` spreads a caller-supplied `options` last, so it can win

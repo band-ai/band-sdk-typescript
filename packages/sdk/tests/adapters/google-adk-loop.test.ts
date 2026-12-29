@@ -20,10 +20,11 @@ import { describe, expect, it } from "vitest";
 import { GoogleADKAdapter, type GoogleADKAdapterOptions } from "../../src/adapters/google-adk";
 import { DEFAULT_MAX_TOOL_ROUNDS } from "../../src/adapters/shared/toolRounds";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
-import { failureMessages, recordingRoom, SENDER } from "../support/recordingRoom";
-import { describeToolRoundContract } from "../support/toolRoundContract";
-import { expectTurnFailed, makeMessage } from "../support/testUtils";
-import { turnInput } from "../support/turnOutcomeContract";
+import { failureMessages, recordingRoom, SENDER } from "../support/fakes/band/recordingRoom";
+import { describeToolRoundContract } from "../support/contracts/toolRoundContract";
+import { expectTurnFailed } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { turnInput } from "../support/contracts/turnOutcomeContract";
 
 // `src/types/google-adk.d.ts` declares the module untyped, so a model response's parts are typed here.
 type Part = { text: string } | { functionCall: { name: string; args: Record<string, unknown> } };

@@ -5,7 +5,9 @@ import { ExecutionContext } from "../../src/runtime/ExecutionContext";
 import { BandLink } from "../../src/platform/BandLink";
 import type { MentionPayload } from "../../src/platform/events";
 import type { StreamingTransport } from "../../src/platform/streaming/transport";
-import { FakeRestApi, NeverFailingTransport, wireMention } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { NeverFailingTransport } from "../support/fakes/band/fakeTransport";
+import { wireMention } from "../support/utils/messages";
 
 class FakeTransport extends NeverFailingTransport implements StreamingTransport {
   public async connect() {}

@@ -8,16 +8,17 @@ import { GenericAdapter } from "../../../src/adapters/GenericAdapter";
 import { relayReply } from "../../../src/core/turn";
 import { PlatformRuntime } from "../../../src/runtime";
 import type { AgentEvent } from "../../../src/contracts/events";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type PlatformSnapshot } from "../../support/bandPlatform";
-import { driveChild } from "../../support/childProcess";
-import { RecordLog, tmpRoot } from "../../support/testUtils";
-import { IDENTITY, recordTypes, roomFile } from "../../support/turnJournalSupport";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type PlatformSnapshot } from "../../support/fakes/band/bandPlatform";
+import { driveChild } from "../../support/utils/childProcess";
+import { RecordLog } from "../../support/utils/recordLog";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
+import { IDENTITY, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
 
 const KILL = 0;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The child is the process that dies: it runs a real runtime and is SIGKILLed at its boundary. */
-const CHILD = path.join(__dirname, "../../support/operationIdChildRuntime.ts");
+const CHILD = path.join(__dirname, "../../support/child-programs/operationIdChildRuntime.ts");
 
 type ChildMode = "reserve-only" | "post-unknown" | "settled-ack";
 

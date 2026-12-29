@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { HistoryProvider } from "../../src/runtime";
 import { AnthropicAdapter } from "../../src/index";
 import { FAILURE_CODE_TIMEOUT } from "../../src/core/providerFailure";
-import { FakeTools, SHORT_TURN_TIMEOUT_MS, expectTurnFailed, findFailureEvent, hangUntilAborted, makeMessage } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, findFailureEvent } from "../support/utils/failures";
+import { hangUntilAborted, SHORT_TURN_TIMEOUT_MS } from "../support/utils/hangingRequests";
+import { makeMessage } from "../support/utils/messages";
 
 class AnthropicTestTools extends FakeTools {
   public readonly executed: Array<{ name: string; input: Record<string, unknown> }> = [];

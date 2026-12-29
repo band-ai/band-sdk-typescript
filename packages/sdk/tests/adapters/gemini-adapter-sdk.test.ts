@@ -6,8 +6,11 @@ import { GeminiAdapter } from "../../src/index";
 import { GeminiToolCallingModel, DEFAULT_GEMINI_MODEL } from "../../src/adapters";
 import { FAILURE_CODE_TIMEOUT } from "../../src/core/providerFailure";
 import type { GeminiGenerateResponseLike } from "../../src/adapters/gemini/model";
-import { geminiCall, geminiResponse } from "../support/geminiResponses";
-import { FakeTools, SHORT_TURN_TIMEOUT_MS, expectTurnFailed, findFailureEvent, hangUntilAborted, makeMessage } from "../support/testUtils";
+import { geminiCall, geminiResponse } from "../support/fakes/agents/geminiResponses";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, findFailureEvent } from "../support/utils/failures";
+import { hangUntilAborted, SHORT_TURN_TIMEOUT_MS } from "../support/utils/hangingRequests";
+import { makeMessage } from "../support/utils/messages";
 
 class GeminiTestTools extends FakeTools {
   public readonly executed: Array<{ name: string; input: Record<string, unknown> }> = [];

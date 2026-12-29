@@ -4,9 +4,9 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { ACPClientAdapter } from "../../src/adapters/acp";
 import { BandLink } from "../../src/platform/BandLink";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { bandMcpAgent } from "../support/inMemoryAcpAgent";
-import { tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { bandMcpAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 const BOARD_TOOLS = ["band_get_board", "band_set_board"];

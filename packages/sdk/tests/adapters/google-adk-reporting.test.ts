@@ -14,8 +14,9 @@ import {
 import { GoogleADKAdapter } from "../../src/adapters/google-adk/GoogleADKAdapter";
 import { SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { createToolExecutorError } from "../../src/contracts/protocols";
-import { FakeTools, makeMessage } from "../support/testUtils";
-import { createFakeGoogleAdkSdk } from "../support/fakeGoogleAdkSdk";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
+import { createFakeGoogleAdkSdk } from "../support/fakes/agents/fakeGoogleAdkSdk";
 
 const SEND_ARGS = { content: "pineapple", mentions: ["@jane"] };
 const CALL_ID = "send-1";

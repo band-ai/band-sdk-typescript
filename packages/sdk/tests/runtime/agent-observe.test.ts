@@ -23,10 +23,10 @@ import { MCP_SERVER_NAME } from "../../src/contracts/toolSchemas";
 import { createDeferred } from "../../src/core/deferred";
 import { BandLink } from "../../src/platform/BandLink";
 import { WebSocketDisconnectError, type WebSocketDisconnectReason } from "../../src/platform/streaming/disconnectReason";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type BandRoom } from "../support/bandPlatform";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type BandRoom } from "../support/fakes/band/bandPlatform";
 import { codexNamedBandTool, cursorLateNamedBandTool } from "../fixtures/providerTraces";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
-import { tmpRoot } from "../support/testUtils";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 

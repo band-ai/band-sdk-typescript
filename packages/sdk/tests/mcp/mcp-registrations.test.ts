@@ -17,7 +17,8 @@ import {
 } from "../../src/mcp/registrations";
 import { AdmissionTransport, KEYED_ADMISSION_REFUSALS, buildOriginResolver } from "../../src/mcp/admission";
 import { NO_REPLY_TOOL_NAME, ROOM_TOOL_NAMES, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
-import { FakeTools, makeLoggerSpy } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 import type { Logger } from "../../src/core/logger";
 
 describe("MCP registrations", () => {

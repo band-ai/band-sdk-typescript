@@ -8,7 +8,8 @@ import { z } from "zod";
 import { LangGraphAdapter } from "../../src/adapters/langgraph";
 import { parseToolCall, parseToolResult } from "../../src/converters/shared";
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, makeMessage } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 const ARGS = { key: "alpha" };
 const SCHEMAS = {

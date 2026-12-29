@@ -6,7 +6,7 @@ import { GeminiToolCallingModel } from "../../../src/adapters/gemini/model";
 import type { ToolCallingModelRequest } from "../../../src/adapters/tool-calling";
 import { ADAPTER } from "./adapters";
 import { fakeSpec } from "./fakeSpec";
-import { geminiCall, geminiResponse } from "../../support/geminiResponses";
+import { geminiCall, geminiResponse } from "../../support/fakes/agents/geminiResponses";
 import { runScenario, type OpenCast } from "./perAdapter";
 import type { Room } from "./rooms";
 import {

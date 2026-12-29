@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createDeferred } from "../../src/core/deferred";
-import { scopedActivity } from "../support/scopedActivity";
+import { scopedActivity } from "../support/utils/scopedActivity";
 import { suppressToolActivity } from "../../src/runtime/workingState";
 import { AgentFailure } from "@band-ai/band-sdk-core";
 
@@ -21,7 +21,7 @@ import {
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import { JournalPublicationError } from "../../src/runtime/journal/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { makeRoster } from "../support/testUtils";
+import { makeRoster } from "../support/utils/messages";
 
 class FakeRestApi implements RestApi {
   public readonly chatMessages: Array<{ chatId: string; content: string; mentions?: unknown[] }> = [];

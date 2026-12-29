@@ -4,7 +4,7 @@ import { AgentFailure } from "@band-ai/band-sdk-core";
 import { NO_REPLY_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { relayReply } from "../../src/core/turn";
 import { FakeAgentTools } from "../../src/testing/FakeAgentTools";
-import { CLOSING_TEXT } from "../support/turnOutcomeContract";
+import { CLOSING_TEXT } from "../support/contracts/turnOutcomeContract";
 
 describe("FakeAgentTools", () => {
   it("records its Band tool calls on its turn, as production tools do", async () => {

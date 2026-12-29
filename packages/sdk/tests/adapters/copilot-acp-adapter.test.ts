@@ -4,8 +4,10 @@ import {
   CopilotACPAdapter,
   DEFAULT_COPILOT_ACP_COMMAND,
 } from "../../src/adapters/copilot-acp";
-import { FakeTools, makeMessage, roomWorkspacePath, tmpRoot } from "../support/testUtils";
-import { runAcpTurn } from "../support/acpTurn";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
+import { runAcpTurn } from "../support/utils/acpTurn";
 
 function mockConnection(options: { prompt?: () => Promise<{ stopReason: string }> } = {}) {
   const controller = new AbortController()

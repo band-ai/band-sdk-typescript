@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakePhoenixPeer } from "../../support/fakePhoenixPeer";
+import { FakePhoenixPeer } from "../../support/fakes/band/fakePhoenixPeer";
 import { PhoenixChannelsTransport } from "../../../src/platform/streaming/PhoenixChannelsTransport";
 import { ACTIVITY_EVENT, Room } from "./rooms";
 

@@ -6,7 +6,10 @@ import type { PlatformMessageLike } from "../../src/contracts/protocols";
 import { createDeferred } from "../../src/core/deferred";
 import { SimpleAdapter } from "../../src/core/simpleAdapter";
 import { RoomScopedAdapter, type RoomScopedAdapterOptions } from "../../src/adapters/shared/roomScopedAdapter";
-import { FakeTools, expectTurnFailed, findFailureEvent, makeMessage, roomWorkspacePath, tmpRoot } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, findFailureEvent } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
 
 interface RoomHooks {
   create?(roomId: string): void;

@@ -2,10 +2,10 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { registry, ADAPTER } from "./adapters";
-import { activityPeer, json } from "../../support/activityPeer";
-import { scopedActivity } from "../../support/scopedActivity";
-import { turnInput } from "../../support/turnOutcomeContract";
-import { FakeRestApi } from "../../support/testUtils";
+import { activityPeer, json } from "../../support/fakes/band/activityPeer";
+import { scopedActivity } from "../../support/utils/scopedActivity";
+import { turnInput } from "../../support/contracts/turnOutcomeContract";
+import { FakeRestApi } from "../../support/fakes/band/fakeRestApi";
 
 afterEach(() => vi.unstubAllEnvs());
 

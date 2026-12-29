@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { BandLink } from "../../src/platform/BandLink";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { RecordLog } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { RecordLog } from "../support/utils/recordLog";
 
 describe("AgentRuntime room callbacks", () => {
   it("reports a room joined while the runtime stops, so its leave has a join", async () => {

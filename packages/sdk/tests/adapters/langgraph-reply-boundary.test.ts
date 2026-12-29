@@ -12,9 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import { LangGraphAdapter, type LangGraphAdapterOptions } from "../../src/adapters/langgraph";
 import { HistoryProvider } from "../../src/runtime/types";
-import { recordingRoom } from "../support/recordingRoom";
-import { expectTurnFailed, makeMessage, MISSING_REPLY } from "../support/testUtils";
-import { turnInput } from "../support/turnOutcomeContract";
+import { recordingRoom } from "../support/fakes/band/recordingRoom";
+import { expectTurnFailed, MISSING_REPLY } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { turnInput } from "../support/contracts/turnOutcomeContract";
 
 /** A chat model that answers every request with `reply`. */
 class FixedChatModel extends BaseChatModel {

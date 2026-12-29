@@ -12,11 +12,12 @@ import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/
 import type { ToolCallingModel, ToolCallingModelRequest, ToolCallingResponse } from "../../src/adapters";
 import { ValidationError } from "../../src/core/errors";
 import { FAILURE_CODE_TIMEOUT } from "../../src/core/providerFailure";
-import { describeDeliveryContract } from "../support/deliveryContract";
-import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
-import { expectTurnFailed, failureEvents, hangUntilAborted, hangsOnce } from "../support/testUtils";
-import { failureMessages, recordingRoom } from "../support/recordingRoom";
-import { describeToolRoundContract } from "../support/toolRoundContract";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
+import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
+import { expectTurnFailed, failureEvents } from "../support/utils/failures";
+import { hangsOnce, hangUntilAborted } from "../support/utils/hangingRequests";
+import { failureMessages, recordingRoom } from "../support/fakes/band/recordingRoom";
+import { describeToolRoundContract } from "../support/contracts/toolRoundContract";
 import { createDeferred } from "../../src/core/deferred";
 import { trackTurn, Turn } from "../../src/core/turn";
 import type {

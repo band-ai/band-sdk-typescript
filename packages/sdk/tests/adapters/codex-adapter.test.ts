@@ -5,9 +5,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { createDeferred } from "../../src/core/deferred";
-import { BandPlatform, person } from "../support/bandPlatform";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { activityWhileProviderFails } from "../support/providerFailure";
+import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { activityWhileProviderFails } from "../support/utils/activityWhileProviderFails";
 
 import { CodexAdapter } from "../../src/adapters/codex";
 import {
@@ -20,9 +20,12 @@ import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/
 import { trackTurn } from "../../src/core/turn";
 import { BASE_INSTRUCTIONS } from "../../src/runtime/prompts";
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, failureEvents, findFailureEvent, makeMessage, expectTurnFailed, roomWorkspacePath, tmpRoot } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
-import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, failureEvents, findFailureEvent } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
+import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 
 class FakeCodexClient implements CodexClientLike {
   public readonly requestCalls: Array<{ method: string; params: Record<string, unknown> }> = [];

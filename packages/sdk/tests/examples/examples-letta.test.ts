@@ -6,9 +6,9 @@ import {
   lettaMemoryBlocksExampleOptions,
 } from "../../examples/letta/02_memory_blocks";
 import { buildLettaExampleAdapter, createLettaAgent } from "../../examples/letta/01_basic_agent";
-import { RecordingLettaClient } from "../support/RecordingLettaClient";
-import { runLettaExampleRoomTurn } from "../support/lettaExampleTurn";
-import { FakeTools } from "../support/testUtils";
+import { RecordingLettaClient } from "./support/RecordingLettaClient";
+import { runLettaExampleRoomTurn } from "./support/lettaExampleTurn";
+import { FakeTools } from "../support/fakes/band/fakeTools";
 
 describe("letta examples", () => {
   it("factory returns an agent that has not auto-started", () => {

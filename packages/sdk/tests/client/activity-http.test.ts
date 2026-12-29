@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FernRestAdapter } from "../../src/client/rest/FernRestAdapter";
 import { BandLink } from "../../src/platform/BandLink";
 import { createDeferred } from "../../src/core/deferred";
-import { activityPeer, json, type ActivityRequest } from "../support/activityPeer";
-import { FakeTransport } from "../support/testUtils";
+import { activityPeer, json, type ActivityRequest } from "../support/fakes/band/activityPeer";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
 
 afterEach(() => vi.useRealTimers());
 

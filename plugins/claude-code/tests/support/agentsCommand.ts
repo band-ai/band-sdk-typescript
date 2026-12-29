@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { redactDiagnosticText } from "../../../../packages/sdk/tests/support/redactDiagnostics";
+import { redactDiagnosticText } from "../../../../packages/sdk/tests/support/live-report/redactDiagnostics";
 
 /** Keep child-process command arguments out of thrown diagnostics, including the add command's API key. */
 export async function agentsCommandAt(cli: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<string> {

@@ -9,7 +9,8 @@ import {
 import { RoomPresence } from "../../src/runtime/rooms/RoomPresence";
 import { BandLink } from "../../src/platform/BandLink";
 import { TransportError } from "../../src/core/errors";
-import { FakeRestApi, FakeTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
 
 async function waitFor(check: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {

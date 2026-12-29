@@ -17,9 +17,16 @@ import { createDeferred } from "../../src/core/deferred";
 import { DeliveryFailedError } from "../../src/core/deliveryFailedError";
 import { ValidationError } from "../../src/core/errors";
 import { BandMcpServer } from "../../src/mcp/server";
-import { CallHolds, FakeTools, SHORT_TURN_TIMEOUT_MS, expectMcpServerStopped, expectTurnFailed, failureEvents, findFailureEvent, makeLoggerSpy, makeMessage, roomWorkspacePath, tmpRoot, MISSING_REPLY, reportedFailures } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
-import { CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { CallHolds } from "../support/utils/callHolds";
+import { expectTurnFailed, failureEvents, findFailureEvent, MISSING_REPLY, reportedFailures } from "../support/utils/failures";
+import { SHORT_TURN_TIMEOUT_MS } from "../support/utils/hangingRequests";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { expectMcpServerStopped } from "../support/utils/mcpServerStopped";
+import { makeMessage } from "../support/utils/messages";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
+import { CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 
 function requireAcpClient(client: BandACPClient | null): BandACPClient {
   if (!client) {

@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import { GenericAdapter } from "../../src/adapters/GenericAdapter";
 import { BandLink } from "../../src/platform/BandLink";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
-import { FakeRestApi, FakeTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
 
 const AGENT_ID = "agent-1";
 const ROOM_ID = "room-1";

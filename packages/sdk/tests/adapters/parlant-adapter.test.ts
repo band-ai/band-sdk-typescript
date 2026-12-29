@@ -4,8 +4,10 @@ import { ParlantAdapter, type ParlantAdapterOptions } from "../../src/adapters/p
 import { PREVIOUS_CONTEXT_HEADER } from "../../src/adapters/shared/conversationPrompt";
 import { ValidationError } from "../../src/core/errors";
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, failureEvents, findFailureEvent, makeMessage, expectTurnFailed } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, failureEvents, findFailureEvent } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
 
 type SessionCreateParams = {
   agentId: string;

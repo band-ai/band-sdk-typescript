@@ -4,7 +4,8 @@ import { ExecutionContext, type ExecutionContextOptions } from "../../src/runtim
 import { BandLink } from "../../src/platform/BandLink";
 import { ValidationError } from "../../src/core/errors";
 import { MAX_SETTIMEOUT_DELAY_MS, MS_PER_SECOND } from "../../src/core/deadline";
-import { FakeRestApi, FakeTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
 import { describe, expect, it, vi } from "vitest";
 
 import {

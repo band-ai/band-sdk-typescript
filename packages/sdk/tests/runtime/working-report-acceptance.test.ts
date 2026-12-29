@@ -5,10 +5,12 @@ import { BandLink } from "../../src/platform/BandLink";
 import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixChannelsTransport";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
 import { ACTIVITY_EVENT, Room } from "../baseline/toolkit/rooms";
-import { FakePhoenixPeer } from "../support/fakePhoenixPeer";
-import { buildFakeRestAdapter } from "../support/fakeRestAdapter";
-import { recordSuccessfulWorkingReports } from "../support/workingReports";
-import { FakeRestApi, FakeTransport, makeMessage } from "../support/testUtils";
+import { FakePhoenixPeer } from "../support/fakes/band/fakePhoenixPeer";
+import { buildFakeRestAdapter } from "../support/fakes/band/fakeRestAdapter";
+import { recordSuccessfulWorkingReports } from "../support/utils/workingReports";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { makeMessage } from "../support/utils/messages";
 
 describe("automatic working-report acceptance", () => {
   it.each([false, true])("requires successful runtime reports despite inbound presence (enabled: %s)", async (enabled) => {

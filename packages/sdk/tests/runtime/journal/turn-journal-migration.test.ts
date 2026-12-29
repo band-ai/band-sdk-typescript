@@ -9,7 +9,8 @@ import { JournalOwnershipError } from "../../../src/runtime/journal/ownership";
 import { agentJournalDir, identityDirectoryComponent, legacyAgentDir, roomFileComponent } from "../../../src/runtime/journal/records";
 import { migrateTurnJournals, type MigrationBinding } from "../../../src/runtime/journal/migration";
 import { TurnJournal } from "../../../src/runtime/journal/TurnJournal";
-import { makeLoggerSpy, tmpRoot } from "../../support/testUtils";
+import { makeLoggerSpy } from "../../support/utils/loggerSpy";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
 import {
   AGENT,
   IDENTITY,
@@ -23,7 +24,7 @@ import {
   recordTypes,
   roomFile,
   seedLegacyFile,
-} from "../../support/turnJournalSupport";
+} from "../../support/utils/turnJournalSupport";
 
 const V1_ROOM_FILE = legacyRoomFile(ROOM);
 

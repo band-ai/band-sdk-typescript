@@ -13,8 +13,8 @@ import { classifyFailedAttempt } from "../../../src/client/rest/messageDelivery"
 import { BandLink } from "../../../src/platform/BandLink";
 import { AgentTools } from "../../../src/runtime/tools/AgentTools";
 import { UNKNOWN_OPERATION_MESSAGES } from "../../../src/runtime/journal/operations";
-import { ROOM, engineFor, generationIn, openRoom } from "../../support/turnJournalSupport";
-import { tmpRoot } from "../../support/testUtils";
+import { ROOM, engineFor, generationIn, openRoom } from "../../support/utils/turnJournalSupport";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
 
 const API_KEY = "fixture-key";
 const USER_ID = "user-1";

@@ -8,7 +8,10 @@ import {
   type WebSocketDisconnectReason,
 } from "../../src/platform/streaming/disconnectReason";
 import { RuntimeStateError, TransportError, UnsupportedFeatureError } from "../../src/core/errors";
-import { FakeRestApi, FakeTransport, makeLoggerSpy, recordConnectionChanges } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { recordConnectionChanges } from "../support/utils/connectionChanges";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 
 const supersededReason = {
   source: "agent_control",

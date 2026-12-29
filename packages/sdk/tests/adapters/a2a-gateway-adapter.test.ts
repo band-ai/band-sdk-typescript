@@ -11,7 +11,8 @@ import type {
   ChatParticipant,
   RestApi,
 } from "../../src/client/rest/types";
-import { FakeTools, makeMessage } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeMessage } from "../support/utils/messages";
 
 function getFailureMetadata(event: unknown): Record<string, unknown> | undefined {
   return (event as { metadata?: { failure?: Record<string, unknown> } } | undefined)?.metadata?.failure;

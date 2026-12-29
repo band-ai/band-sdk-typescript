@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ACPClientAdapter } from "../../../../src/adapters/acp";
 import { MCP_SERVER_NAME, type ToolName } from "../../../../src/contracts/toolSchemas";
 import { ACP_SESSION_EVENT } from "../../../../src/converters/acp-client";
-import { tmpRoot } from "../../../support/testUtils";
+import { tmpRoot } from "../../../support/utils/tempWorkspace";
 import { Agents } from "../../toolkit/agents";
 import { assertReplied } from "../../toolkit/assertMessages";
 import { eventsFrom, MESSAGE_TYPE, observeRoom } from "../../toolkit/observeMessages";
@@ -14,7 +14,7 @@ import { Rooms } from "../../toolkit/rooms";
 import { takeTurn } from "../samples/turns";
 
 const SCENARIO = scenarioId(CATEGORY.adapters, "acpMcpSession");
-const PEER = fileURLToPath(new URL("../../../fixtures/acpRosterAgent.mjs", import.meta.url));
+const PEER = fileURLToPath(new URL("../../../support/child-programs/acpRosterAgent.mjs", import.meta.url));
 const ADD_PARTICIPANT = "band_add_participant" satisfies ToolName;
 
 describe(SCENARIO, () => {

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDeferred, type Deferred } from "../../src/core/deferred";
 import { DecisionRegistry, TIMED_OUT, type DecisionEntry, type TimedOut } from "../../src/adapters/shared/decisions";
-import { RecordLog } from "../support/testUtils";
+import { RecordLog } from "../support/utils/recordLog";
 
 type Outcome = string | TimedOut;
 

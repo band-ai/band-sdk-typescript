@@ -14,12 +14,13 @@ import { z } from "zod";
 
 import { LangGraphAdapter, type LangGraphAdapterOptions } from "../../src/adapters/langgraph";
 import type { CustomToolDef } from "../../src/runtime/tools/customTools";
-import { failureMessages, recordingRoom } from "../support/recordingRoom";
-import { calls, decline, describeToolRoundContract, done, send, type ScriptedCall, type ScriptedStep } from "../support/toolRoundContract";
-import { expectTurnFailed, makeMessage } from "../support/testUtils";
+import { failureMessages, recordingRoom } from "../support/fakes/band/recordingRoom";
+import { calls, decline, describeToolRoundContract, done, send, type ScriptedCall, type ScriptedStep } from "../support/contracts/toolRoundContract";
+import { expectTurnFailed } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
 import { NO_REPLY_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import type { TurnTools } from "../../src/core/turn";
-import { turnInput } from "../support/turnOutcomeContract";
+import { turnInput } from "../support/contracts/turnOutcomeContract";
 
 /** One model answer: tool calls, possibly with side text, or text alone. */
 type Answer = { calls: ScriptedCall[]; text?: string } | { text: string };

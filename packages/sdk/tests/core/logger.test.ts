@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConsoleLogger, NoopLogger, resolveLogger, StderrLogger, type Logger } from "../../src/core/logger";
-import { TEARDOWN_DONE } from "../fixtures/stderrLoggerChild";
+import { TEARDOWN_DONE } from "../support/child-programs/stderrLoggerChild";
 
-const STDERR_LOGGER_CHILD = fileURLToPath(new URL("../fixtures/stderrLoggerChild.ts", import.meta.url));
+const STDERR_LOGGER_CHILD = fileURLToPath(new URL("../support/child-programs/stderrLoggerChild.ts", import.meta.url));
 
 describe("ConsoleLogger", () => {
   afterEach(() => {

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { GenericAdapter } from "../../src/adapters/GenericAdapter";
 import { HistoryProvider } from "../../src/runtime/types";
-import { FakeTools, failureEvents, findFailureEvent, makeMessage, expectTurnFailed } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, failureEvents, findFailureEvent } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { relayReply, type TurnTools } from "../../src/core/turn";
-import { CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 
 describe("GenericAdapter", () => {
   describeTurnOutcomeContract([{

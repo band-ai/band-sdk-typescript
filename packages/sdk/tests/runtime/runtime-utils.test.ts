@@ -11,7 +11,7 @@ import {
   replaceUuidMentions,
 } from "../../src/runtime";
 import { resolveMentions, stripLeadingMentions } from "../../src/runtime/formatters";
-import { wireMention } from "../support/testUtils";
+import { wireMention } from "../support/utils/messages";
 import {
   CHAT_EVENT_TYPES,
   assertChatEventType,

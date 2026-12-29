@@ -21,7 +21,7 @@ import { spawnSync } from "node:child_process";
 
 import { describe, it, expect, beforeAll } from "vitest";
 
-import { COMPILE_PROOF_OPTS, COMPILE_PROOF_TIMEOUT_MS, compileConsumer, linkBuiltSdk } from "../support/compileProof";
+import { COMPILE_PROOF_OPTS, COMPILE_PROOF_TIMEOUT_MS, compileConsumer, linkBuiltSdk } from "../support/utils/compileProof";
 
 const SDK_ROOT = resolve(__dirname, "../..");
 const REPO_ROOT = resolve(SDK_ROOT, "../..");

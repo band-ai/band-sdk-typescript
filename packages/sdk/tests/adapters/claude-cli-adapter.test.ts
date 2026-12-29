@@ -14,11 +14,13 @@ import {
 import type { ClaudeCliAdapterOptions, ClaudePermissionDecision } from "../../src/adapters/claude-cli";
 import { ValidationError } from "../../src/core/errors";
 import { BandLink } from "../../src/platform/BandLink";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { controlSuccess, fakeClaudeProcesses, initResponse, type FakeClaude } from "../support/fakeClaudeCli";
-import { turnFrames } from "../support/claudeCaptures";
-import { FakeTools, makeLoggerSpy, tmpRoot } from "../support/testUtils";
-import { ACT_ARGS, ACT_TOOL, CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript } from "../support/turnOutcomeContract";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { controlSuccess, fakeClaudeProcesses, initResponse, type FakeClaude } from "../support/fakes/agents/fakeClaudeCli";
+import { turnFrames } from "../fixtures/claudeCaptures";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { tmpRoot } from "../support/utils/tempWorkspace";
+import { ACT_ARGS, ACT_TOOL, CLOSING_TEXT, TOOL_REPLY, describeTurnOutcomeContract, turnInput, type TurnScript } from "../support/contracts/turnOutcomeContract";
 
 const ROOM = "room-1";
 const OTHER_ROOM = "room-2";

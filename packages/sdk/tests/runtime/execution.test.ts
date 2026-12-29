@@ -4,7 +4,7 @@ import { SYNTHETIC_CONTACT_EVENTS_SENDER_ID, SYNTHETIC_SENDER_TYPE } from "../..
 import { RecoverableTurnError, RuntimeStateError } from "../../src/core/errors";
 import type { PlatformEvent } from "../../src/platform/events";
 import { Execution } from "../../src/runtime/Execution";
-import { makeLoggerSpy } from "../support/testUtils";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 import type { ExecutionState } from "../../src/runtime/ExecutionContext";
 import { RetryTracker } from "@band-ai/band-sdk-core";
 import { createDeferred } from "../../src/core/deferred";

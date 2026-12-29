@@ -29,8 +29,12 @@ import { relayReply, reportUnsettledTurn, trackTurn, Turn, type TurnTools } from
 import { buildSingleContextRegistrations, resolveSingleRoomTools } from "../../src/mcp/registrations";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
 import { buildCustomToolIndex, CustomToolDefinitionError, executeCustomTool, type CustomToolDef } from "../../src/runtime/tools/customTools";
-import { FakeRestApi, FakeTools, expectTurnFailed, makeLoggerSpy, makeMessage, makeRoster, MISSING_REPLY, reportedFailures } from "../support/testUtils";
-import { TURN_OUTCOME_ADAPTERS, TURN_OUTCOME_EXEMPT, turnInput } from "../support/turnOutcomeContract";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, MISSING_REPLY, reportedFailures } from "../support/utils/failures";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { makeMessage, makeRoster } from "../support/utils/messages";
+import { TURN_OUTCOME_ADAPTERS, TURN_OUTCOME_EXEMPT, turnInput } from "../support/contracts/turnOutcomeContract";
 
 const JANE = [{ id: "u1" }];
 

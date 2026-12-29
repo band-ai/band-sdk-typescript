@@ -17,17 +17,20 @@ import { DeliveryFailedError } from "../../src/core/deliveryFailedError";
 import { UnsupportedFeatureError } from "../../src/core/errors";
 import { RestFacade } from "../../src/client/rest/RestFacade";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { FakeRestApi, FakeTools, findFailureEvent, makeMessage, makeRoster, expectTurnFailed, MISSING_REPLY, reportedFailures } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, findFailureEvent, MISSING_REPLY, reportedFailures } from "../support/utils/failures";
+import { makeMessage, makeRoster } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
 import { MCP_SERVER_NAME, NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import type { AdapterToolsProtocol, FrameworkAdapterInput } from "../../src/contracts/protocols";
 import { createDeferred } from "../../src/core/deferred";
-import { BandPlatform, person, AGENT_ID, AGENT_API_KEY } from "../support/bandPlatform";
+import { BandPlatform, person, AGENT_ID, AGENT_API_KEY } from "../support/fakes/band/bandPlatform";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
 import { BandLink } from "../../src/platform/BandLink";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { activityWhileProviderFails } from "../support/providerFailure";
-import { CLOSING_TEXT, describeCustomToolEffect, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { activityWhileProviderFails } from "../support/utils/activityWhileProviderFails";
+import { CLOSING_TEXT, describeCustomToolEffect, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 
 /** What the MCP client throws once the query-owned server is closed. */
 const TRANSPORT_CLOSED = /Not connected|Connection closed/;

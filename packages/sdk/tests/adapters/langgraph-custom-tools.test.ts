@@ -5,8 +5,9 @@ import { LangGraphAdapter } from "../../src/adapters/langgraph";
 import { createDeferred } from "../../src/core/deferred";
 import { trackTurn } from "../../src/core/turn";
 import type { CustomToolDef } from "../../src/runtime/tools/customTools";
-import { expectTurnFailed, FakeTools, MISSING_REPLY, reportedFailures } from "../support/testUtils";
-import { CLOSING_TEXT, describeCustomToolEffect, turnInput } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, MISSING_REPLY, reportedFailures } from "../support/utils/failures";
+import { CLOSING_TEXT, describeCustomToolEffect, turnInput } from "../support/contracts/turnOutcomeContract";
 
 interface InvokableTool {
   name: string;

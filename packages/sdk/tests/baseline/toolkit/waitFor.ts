@@ -1,5 +1,5 @@
 import { withTimeout } from "../../../src/adapters/shared/withTimeout";
-import type { RecordLog } from "../../support/testUtils";
+import type { RecordLog } from "../../support/utils/recordLog";
 
 class WaitTimedOut extends Error {}
 

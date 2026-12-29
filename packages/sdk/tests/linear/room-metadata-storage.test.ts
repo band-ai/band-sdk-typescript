@@ -15,8 +15,8 @@ import { tmpdir } from "node:os";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { COMPILE_PROOF_OPTS, compileConsumer, linkBuiltSdk, type CompileResult } from "../support/compileProof";
-import { SKIP_WITHOUT_NODE_SQLITE } from "../support/nodeSqlite";
+import { COMPILE_PROOF_OPTS, compileConsumer, linkBuiltSdk, type CompileResult } from "../support/utils/compileProof";
+import { SKIP_WITHOUT_NODE_SQLITE } from "./nodeSqlite";
 import { createSqliteSessionRoomStore } from "../../src/linear";
 
 const SDK_ROOT = resolve(__dirname, "../..");

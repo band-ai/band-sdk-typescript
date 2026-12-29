@@ -36,10 +36,11 @@ SDK tests use Vitest `describe`/`it` and live in a folder per `src/` area;
 there is no one-class-per-file rule. Keep tests grouped by behavior and helpers
 separate when sharing them makes the scenario clearer.
 
-Reuse `packages/sdk/tests/support/testUtils.ts` and nearby support modules.
-`tests/support/bandPlatform.ts` (relative to the SDK package) drives the
+Before writing a fake or helper, pick one from "Find a helper" in
+`packages/sdk/tests/README.md`; add a new one to that table.
+`tests/support/fakes/band/bandPlatform.ts` (relative to the SDK package) drives the
 real runtime, BandLink, Execution and AgentTools with the network replaced;
-its `CallHolds` and `RecordLog` support realistic multi-component flows.
+`CallHolds` and `RecordLog` (`tests/support/utils/`) support realistic multi-component flows.
 `FakeAgentTools` is useful at an adapter's platform seam, but is not proof of
 platform transport behavior.
 
@@ -79,7 +80,7 @@ separator assumptions. Genuine unavailable boundaries may skip with a reason.
 Check the actual workflow matrix before claiming cross-platform validation.
 
 Public/package changes need relevant root/subpath import, optional-peer
-isolation, ESM/CJS, and declaration consumer proofs. `tests/support/compileProof.ts`
+isolation, ESM/CJS, and declaration consumer proofs. `tests/support/utils/compileProof.ts`
 uses the built package: run `pnpm build:sdk` from the root first when running
 these tests directly. Root `pnpm test` and `pnpm typecheck` already build it.
 Select further checks using `AGENTS.md` "Pre-Commit Checklist".

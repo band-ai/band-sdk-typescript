@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { activityPeer, json } from "../support/activityPeer";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { BandPlatform, person } from "../support/bandPlatform";
+import { activityPeer, json } from "../support/fakes/band/activityPeer";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
 import { createDeferred } from "../../src/core/deferred";
 
 import { LettaAdapter } from "../../src/adapters/letta/LettaAdapter";
@@ -14,9 +14,11 @@ import type {
 import { LettaHistoryConverter } from "../../src/adapters/letta/types";
 import { HistoryProvider } from "../../src/runtime/types";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
-import { FakeTools, failureEvents, findFailureEvent, makeMessage, expectTurnFailed, MISSING_REPLY, reportedFailures } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
-import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed, failureEvents, findFailureEvent, MISSING_REPLY, reportedFailures } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
+import { CLOSING_TEXT, describeTurnOutcomeContract, turnInput, type TurnScript, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 
 const AGENT_ID = "letta-agent";
 const NATIVE_TOOL = "run_test";

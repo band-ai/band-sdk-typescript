@@ -28,9 +28,11 @@ import { JournalPublicationError } from "../../../src/runtime/journal/errors";
 import { DeliveryFailedError, DeliveryUnknownError } from "../../../src/core/deliveryFailedError";
 import type { ContactEventConfig, SessionConfig } from "../../../src/runtime/types";
 import { agentContactsTopic } from "@band-ai/band-sdk-core";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/bandPlatform";
-import { RecordLog, tmpRoot, type HeldCall } from "../../support/testUtils";
-import { IDENTITY, diskFull, flushMicrotasks, holdJournalAppend, interceptJournalAppends, journalLines, openRoom, recordTypes, roomFile } from "../../support/turnJournalSupport";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
+import type { HeldCall } from "../../support/utils/callHolds";
+import { RecordLog } from "../../support/utils/recordLog";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
+import { IDENTITY, diskFull, flushMicrotasks, holdJournalAppend, interceptJournalAppends, journalLines, openRoom, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
 
 const OWNER = "owner";
 const ROOM = "room-1";

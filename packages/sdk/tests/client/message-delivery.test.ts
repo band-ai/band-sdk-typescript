@@ -7,8 +7,8 @@ import { AttributedPosts, contextCursorAfter, sortsAfterAnchor, type MessageDeli
 import { DEFAULT_MAX_PAGES, DEFAULT_PAGE_SIZE } from "../../src/client/rest/pagination";
 import { MAX_SETTIMEOUT_DELAY_MS } from "../../src/core/deadline";
 import { RoomExecutionStoppedError } from "../../src/core/errors";
-import { FakeBandRoom, SELF_ID, type PostStep } from "../support/fakeBandRoom";
-import { settleThroughRetries } from "../support/settleThroughRetries";
+import { FakeBandRoom, SELF_ID, type PostStep } from "../support/fakes/band/fakeBandRoom";
+import { settleThroughRetries } from "../support/utils/settleThroughRetries";
 
 const ROOM = "room-1";
 const USER = "user-1";

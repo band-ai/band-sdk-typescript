@@ -7,9 +7,10 @@ import { TASK_TOOL_NAMES } from "../../src/contracts/toolSchemas";
 import type { AgentEvent } from "../../src/contracts/events";
 import { createDeferred } from "../../src/core/deferred";
 import { BandLink } from "../../src/platform/BandLink";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { fakeOmpProcesses, type FakeOmp } from "../support/fakeOmp";
-import { FakeTools, tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { fakeOmpProcesses, type FakeOmp } from "../support/fakes/agents/fakeOmp";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 import {
   ACT_ARGS,
   ACT_TOOL,
@@ -19,7 +20,7 @@ import {
   describeTurnOutcomeContract,
   turnInput,
   type TurnScript,
-} from "../support/turnOutcomeContract";
+} from "../support/contracts/turnOutcomeContract";
 
 const ROOM = "room-1";
 const OTHER_ROOM = "room-2";

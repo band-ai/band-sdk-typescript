@@ -6,11 +6,12 @@ import { onTestFinished, expect, it, describe } from "vitest";
 import { PlatformRuntime } from "../../../src/runtime";
 import { GenericAdapter } from "../../../src/adapters/GenericAdapter";
 import type { AgentEvent } from "../../../src/contracts/events";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/bandPlatform";
-import type { PlatformSnapshot } from "../../support/bandPlatform";
-import { RecordLog, tmpRoot } from "../../support/testUtils";
-import { driveChild } from "../../support/childProcess";
-import { IDENTITY as JOURNAL_IDENTITY, journalLines, recordTypes, roomFile } from "../../support/turnJournalSupport";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
+import type { PlatformSnapshot } from "../../support/fakes/band/bandPlatform";
+import { RecordLog } from "../../support/utils/recordLog";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
+import { driveChild } from "../../support/utils/childProcess";
+import { IDENTITY as JOURNAL_IDENTITY, journalLines, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
 
 const IDENTITY = JOURNAL_IDENTITY;
 const ROOM = "room-1";
@@ -24,7 +25,7 @@ async function journalRecordsOf(journalDir: string): Promise<string[]> {
 /**
  * The directed runtime/publication crash boundaries, across a real process
  * boundary: a child process runs a real `PlatformRuntime` against the in-test
- * fake platform (`tests/support/journalChildRuntime.ts`, through tsx, on this test's
+ * fake platform (`tests/support/child-programs/journalChildRuntime.ts`, through tsx, on this test's
  * own node), makes its directed publications, and reports the durable
  * boundary it reached over the IPC pipe it was spawned with. The pipe is the
  * child's liveness anchor — an unresolved Promise is not — so when the parent
@@ -34,7 +35,7 @@ async function journalRecordsOf(journalDir: string): Promise<string[]> {
  * runtime over the same journal, and is judged on what the journal alone
  * decides: which marks are repaired, which posts are never repeated.
  */
-const CHILD = path.join(__dirname, "../../support/journalChildRuntime.ts");
+const CHILD = path.join(__dirname, "../../support/child-programs/journalChildRuntime.ts");
 
 type ChildMode = "settled-before-mark" | "decline" | "multiple-replies" | "intent-only" | "remote-accept" | "before-tool-return" | "reset" | "ab-mixed" | "durable-ack" | "ab-unresolved";
 

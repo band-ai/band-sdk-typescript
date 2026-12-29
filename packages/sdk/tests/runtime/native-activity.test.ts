@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { trackNativeActivity, type NativeActivity } from "../../src/runtime/workingState";
-import { scopedActivity } from "../support/scopedActivity";
+import { scopedActivity } from "../support/utils/scopedActivity";
 
 /** What a turn publishes as `steps` drive its native activity, each delivered before the next. */
 async function published(steps: ReadonlyArray<(native: NativeActivity) => void>) {

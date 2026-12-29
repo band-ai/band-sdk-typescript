@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentToolsProtocol } from "../../src/core";
 import { TASK_TOOL_NAMES } from "../../src/contracts/toolSchemas";
 import { createBandSdkMcpServer } from "../../src/mcp/sdk";
-import { describeNestedObjectTool } from "../support/nestedObjectTool";
-import { FakeRestApi } from "../support/testUtils";
+import { describeNestedObjectTool } from "../support/contracts/nestedObjectTool";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
 
 describe("createBandSdkMcpServer", () => {
   function makeTools(calls: Array<{ name: string; args: Record<string, unknown> }>): AgentToolsProtocol {

@@ -17,12 +17,16 @@ import { DECLINED_QUESTION_ANSWER, REJECTED_PERMISSION_FEEDBACK } from "../../sr
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { createBandMcpBackend } from "../../src/mcp/backends";
 import type { BandMcpServer } from "../../src/mcp/server";
-import { CallHolds, expectMcpServerStopped, FakeTools, makeMessage, MISSING_REPLY, type ReportedFailure } from "../support/testUtils";
-import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "../support/bandPlatform";
-import { FakeOpencodeServer, type OpencodeTurn } from "../support/fakeOpencodeServer";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { SlowFailureRest } from "../support/slowFailureRest";
-import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, turnInput, type TurnScript } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { CallHolds } from "../support/utils/callHolds";
+import { MISSING_REPLY, type ReportedFailure } from "../support/utils/failures";
+import { expectMcpServerStopped } from "../support/utils/mcpServerStopped";
+import { makeMessage } from "../support/utils/messages";
+import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
+import { FakeOpencodeServer, type OpencodeTurn } from "../support/fakes/agents/fakeOpencodeServer";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { SlowFailureRest } from "../support/fakes/band/slowFailureRest";
+import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, turnInput, type TurnScript } from "../support/contracts/turnOutcomeContract";
 
 const OWNER = "owner";
 const APPROVER = "approver";

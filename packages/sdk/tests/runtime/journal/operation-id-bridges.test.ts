@@ -8,10 +8,11 @@ import { KEYED_ADMISSION_REFUSALS } from "../../../src/mcp/admission";
 import { ContactCallbackTools } from "../../../src/runtime/tools/ContactCallbackTools";
 import { PlatformRuntime } from "../../../src/runtime";
 import type { SessionConfig } from "../../../src/runtime/types";
-import { FakeRestApi, tmpRoot } from "../../support/testUtils";
-import { IDENTITY, recordTypes, roomFile } from "../../support/turnJournalSupport";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type BandRoom } from "../../support/bandPlatform";
-import { BRIDGE_KINDS, openBridge } from "../../support/mcpBridges";
+import { FakeRestApi } from "../../support/fakes/band/fakeRestApi";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
+import { IDENTITY, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person, type BandRoom } from "../../support/fakes/band/bandPlatform";
+import { BRIDGE_KINDS, openBridge } from "../../support/utils/mcpBridges";
 
 const OWNER = "owner";
 const MENTION = `@[[${AGENT_ID}]]`;

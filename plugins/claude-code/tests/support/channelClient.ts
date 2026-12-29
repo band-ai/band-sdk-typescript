@@ -19,7 +19,8 @@ import {
 import type { ChannelPush } from "../../src/adapter";
 import { CHANNEL_METHOD } from "../../src/channel";
 import { TOOL } from "../../src/tools";
-import { CallHolds, RecordLog, type HeldCall } from "../../../../packages/sdk/tests/support/testUtils";
+import { CallHolds, type HeldCall } from "../../../../packages/sdk/tests/support/utils/callHolds";
+import { RecordLog } from "../../../../packages/sdk/tests/support/utils/recordLog";
 
 const INITIALIZED_METHOD = "notifications/initialized";
 

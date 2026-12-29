@@ -5,12 +5,14 @@ import { GoogleADKAdapter, DEFAULT_GEMINI_MODEL } from "../../src/adapters";
 import { GoogleADKHistoryConverter } from "../../src/converters";
 import { MEMORY_SECTION } from "../../src/runtime/prompts";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
-import { FakeTools, makeMessage, expectTurnFailed } from "../support/testUtils";
-import { describeDeliveryContract } from "../support/deliveryContract";
-import { CLOSING_TEXT, describeTurnOutcomeContract, bandToolSchemas, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/turnOutcomeContract";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { expectTurnFailed } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { describeDeliveryContract } from "../support/contracts/deliveryContract";
+import { CLOSING_TEXT, describeTurnOutcomeContract, bandToolSchemas, turnInput, type TurnScript, describeCustomToolEffect, NO_REPLY_ARGS, TOOL_REPLY_ARGS, ACT_TOOL, ACT_ARGS } from "../support/contracts/turnOutcomeContract";
 import { createDeferred } from "../../src/core/deferred";
 import { trackTurn } from "../../src/core/turn";
-import { createFakeGoogleAdkSdk, type GoogleAdkCapture } from "../support/fakeGoogleAdkSdk";
+import { createFakeGoogleAdkSdk, type GoogleAdkCapture } from "../support/fakes/agents/fakeGoogleAdkSdk";
 
 class GoogleAdkTestTools extends FakeTools {
   public readonly executedCalls: Array<{ toolName: string; args: Record<string, unknown> }> = [];

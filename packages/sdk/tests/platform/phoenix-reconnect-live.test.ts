@@ -7,8 +7,9 @@ import { BandLink } from "../../src/platform/BandLink";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
 import type { PlatformEvent } from "../../src/platform/events";
 import { TransportError } from "../../src/core/errors";
-import { FakePhoenixPeer } from "../support/fakePhoenixPeer";
-import { FAKE_WIRE_CLOCK, FakeRestApi, advanceWireClock, fastSessionPolicy } from "../support/testUtils";
+import { FakePhoenixPeer } from "../support/fakes/band/fakePhoenixPeer";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { advanceWireClock, FAKE_WIRE_CLOCK, fastSessionPolicy } from "../support/utils/wireClock";
 
 function wireMessage(id: string, content: string) {
   return {

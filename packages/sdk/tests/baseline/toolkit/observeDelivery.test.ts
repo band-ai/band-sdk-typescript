@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageCreatedPayload } from "../../../src/platform/events";
-import { RecordLog } from "../../support/testUtils";
+import { RecordLog } from "../../support/utils/recordLog";
 import { DELIVERY_STATUS, NO_STORED_STATUS, observeAgent, type DeliveryStatus } from "./observeDelivery";
 import { MESSAGE_TYPE, type CapturedMessage } from "./observeMessages";
 

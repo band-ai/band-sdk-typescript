@@ -7,7 +7,8 @@ import type { StreamingTransport } from "../../src/platform/streaming/transport"
 import type { ContactEvent } from "../../src/platform/events";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
 import { ContactEventHandler } from "../../src/runtime/ContactEventHandler";
-import { FakeRestApi, NeverFailingTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { NeverFailingTransport } from "../support/fakes/band/fakeTransport";
 
 class MinimalTransport extends NeverFailingTransport implements StreamingTransport {
   public async connect() {}

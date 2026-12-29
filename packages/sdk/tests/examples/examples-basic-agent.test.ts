@@ -6,7 +6,8 @@ import type {
   StreamingTransport,
   TopicHandlers,
 } from "../../src/platform/streaming/transport";
-import { FakeRestApi, NeverFailingTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { NeverFailingTransport } from "../support/fakes/band/fakeTransport";
 
 class NoopTransport extends NeverFailingTransport implements StreamingTransport {
   public async connect(): Promise<void> {}

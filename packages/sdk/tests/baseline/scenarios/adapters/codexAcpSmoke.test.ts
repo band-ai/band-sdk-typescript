@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import { ACPClientAdapter } from "../../../../src/adapters/acp";
 import { ACP_SESSION_EVENT } from "../../../../src/converters/acp-client";
 import { SEND_MESSAGE_TOOL_NAME } from "../../../../src/contracts/toolSchemas";
-import { FakeTools, makeMessage, tmpRoot } from "../../../support/testUtils";
+import { FakeTools } from "../../../support/fakes/band/fakeTools";
+import { makeMessage } from "../../../support/utils/messages";
+import { tmpRoot } from "../../../support/utils/tempWorkspace";
 import { MESSAGE_TYPE } from "../../toolkit/observeMessages";
 import { CATEGORY, FLAG_ON, scenarioId } from "../../toolkit/registry";
 

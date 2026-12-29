@@ -7,8 +7,8 @@ import { registry } from "../../packages/sdk/tests/baseline/toolkit/adapters.ts"
 import { FAILURE_CAUSE_ACTION, groupFailuresByCause } from "../../packages/sdk/tests/baseline/toolkit/failureCause.ts";
 import { toMarkdown } from "../../packages/sdk/tests/baseline/toolkit/scorecard.ts";
 import { projectLiveFailures, projectLiveRun } from "../../packages/sdk/tests/baseline/toolkit/scorecardReporter.ts";
-import { LIVE_LANES, liveCounts, validateLiveEvidence, workflowMetadataSchema } from "../../packages/sdk/tests/support/liveRunReport.ts";
-import { redactDiagnosticText, redactDiagnostics } from "../../packages/sdk/tests/support/redactDiagnostics.ts";
+import { LIVE_LANES, liveCounts, validateLiveEvidence, workflowMetadataSchema } from "../../packages/sdk/tests/support/live-report/liveRunReport.ts";
+import { redactDiagnosticText, redactDiagnostics } from "../../packages/sdk/tests/support/live-report/redactDiagnostics.ts";
 
 export const BASELINE_JOB = "baseline (live)";
 const display = (value) => redactDiagnosticText(String(value)).replace(/[\\`*|<>]/g, "\\$&").replace(/\r?\n/g, "\n  ");

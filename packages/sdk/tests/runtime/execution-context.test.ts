@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { RestFacade } from "../../src/client/rest/RestFacade";
 import { ExecutionContext } from "../../src/runtime/ExecutionContext";
-import { FakeRestApi } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
 
 describe("ExecutionContext", () => {
   it("keeps mention resolution in sync after participant updates", async () => {

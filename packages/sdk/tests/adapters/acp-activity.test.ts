@@ -2,22 +2,24 @@ import { AgentSideConnection, ndJsonStream, ClientSideConnection, RequestError, 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ACPClientAdapter } from "../../src/adapters/acp/ACPClientAdapter";
 import { createSubprocessConnection } from "../../src/adapters/acp/ACPRoomAgent";
-import { BandPlatform, person, type RecordingRestApi } from "../support/bandPlatform";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
-import { activityWhileProviderFails } from "../support/providerFailure";
+import { BandPlatform, person, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
+import { activityWhileProviderFails } from "../support/utils/activityWhileProviderFails";
 import { BandACPClient, type PromptActivity } from "../../src/adapters/acp/client";
 import { observeNativeToolCalls } from "../../src/adapters/acp/toolCalls";
 import { MCP_SERVER_NAME } from "../../src/contracts/toolSchemas";
 import { createDeferred } from "../../src/core/deferred";
 import { trackNativeActivity } from "../../src/runtime/workingState";
-import { CallHolds, RecordLog, tmpRoot } from "../support/testUtils";
-import { scopedActivity } from "../support/scopedActivity";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
+import { CallHolds } from "../support/utils/callHolds";
+import { RecordLog } from "../support/utils/recordLog";
+import { tmpRoot } from "../support/utils/tempWorkspace";
+import { scopedActivity } from "../support/utils/scopedActivity";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
 import type { CollectedChunk } from "../../src/adapters/acp/types";
 import { fileURLToPath } from "node:url";
 import { codexNamedBandTool, cursorLateNamedBandTool } from "../fixtures/providerTraces";
 
-const fakeAcpAgentPath = fileURLToPath(new URL("../fixtures/fakeAcpAgent.mjs", import.meta.url));
+const fakeAcpAgentPath = fileURLToPath(new URL("../support/child-programs/fakeAcpAgent.mjs", import.meta.url));
 const ALLOW = { outcome: { outcome: "selected", optionId: "allow" } } as const;
 const ASK = { options: [{ kind: "allow_once" as const, optionId: "allow", name: "Allow" }] };
 

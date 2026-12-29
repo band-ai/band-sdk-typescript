@@ -26,7 +26,8 @@ import {
 // The lifecycle union must be one declaration, reachable from both public entry points.
 import type { RuntimeLifecycleState as RootLifecycleState } from "../../src/index";
 import type { RuntimeLifecycleState as RuntimeSubpathLifecycleState } from "../../src/runtime/index";
-import { FakeRestApi, NeverFailingTransport } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { NeverFailingTransport } from "../support/fakes/band/fakeTransport";
 
 const AGENT_ID = "a1";
 const API_KEY = "k";

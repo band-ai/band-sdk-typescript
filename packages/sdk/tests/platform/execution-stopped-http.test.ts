@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { RoomExecutionStoppedError } from "../../src/core/errors";
 import { BandLink } from "../../src/platform/BandLink";
-import { activityPeer, json, type ActivityRequest } from "../support/activityPeer";
-import { FakeTransport, RecordLog } from "../support/testUtils";
+import { activityPeer, json, type ActivityRequest } from "../support/fakes/band/activityPeer";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { RecordLog } from "../support/utils/recordLog";
 
 const ROOM = "room-1";
 const MESSAGE = "msg-1";

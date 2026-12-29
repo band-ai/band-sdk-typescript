@@ -14,9 +14,9 @@ import { ExecutionContext } from "../../../src/runtime/ExecutionContext";
 import { PlatformRuntime } from "../../../src/runtime";
 import type { GenericAdapterHandler } from "../../../src/adapters/GenericAdapter";
 import { GenericAdapter } from "../../../src/adapters/GenericAdapter";
-import { IDENTITY, recordTypes, roomFile } from "../../support/turnJournalSupport";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/bandPlatform";
-import { tmpRoot } from "../../support/testUtils";
+import { IDENTITY, recordTypes, roomFile } from "../../support/utils/turnJournalSupport";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { createDeferred } from "../../../src/core/deferred";
 
 const OWNER = "owner";

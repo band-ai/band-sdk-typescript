@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { ACPClientAdapter } from "../../src/adapters/acp";
 import { OmpACPAdapter, DEFAULT_OMP_ACP_COMMAND } from "../../src/adapters/omp-acp";
 import { DEFAULT_GEMINI_MODEL } from "../../src/adapters/shared/geminiModel";
-import { FakeTools, findFailureEvent, makeMessage, tmpRoot } from "../support/testUtils";
-import { runAcpTurn } from "../support/acpTurn";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { findFailureEvent } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { tmpRoot } from "../support/utils/tempWorkspace";
+import { runAcpTurn } from "../support/utils/acpTurn";
 
 function mockConnection(options: {
   initialize?: () => Promise<{ protocolVersion: number; agentCapabilities: Record<string, never> }>;

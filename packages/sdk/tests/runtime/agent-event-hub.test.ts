@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../../src/contracts/events";
 import { createDeferred } from "../../src/core/deferred";
 import { AgentEventHub } from "../../src/runtime/agentEvents";
-import { makeLoggerSpy } from "../support/testUtils";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 
 const room = (type: "room.joined" | "room.stopped", roomId: string): AgentEvent => ({ type, roomId });
 

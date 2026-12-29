@@ -15,7 +15,7 @@ import { RoomJournal } from "../../../src/runtime/journal/RoomJournal";
 import { TurnJournal, type JournalGeneration } from "../../../src/runtime/journal/TurnJournal";
 import { PublicationEngine } from "../../../src/runtime/journal/publication";
 import { JournalOwnershipError } from "../../../src/runtime/journal/ownership";
-import { tmpRoot } from "../../support/testUtils";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
 import {
   AGENT,
   IDENTITY,
@@ -34,7 +34,7 @@ import {
   seedLegacyFile,
   writeRawFile,
   legacyRoomFile,
-} from "../../support/turnJournalSupport";
+} from "../../support/utils/turnJournalSupport";
 
 /** The v2 file's header line, bound to `identity`, `agentId` and `ROOM`. */
 function header(identity: string, agentId = AGENT, roomId = ROOM): string {

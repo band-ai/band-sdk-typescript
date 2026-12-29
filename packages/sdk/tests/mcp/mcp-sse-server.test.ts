@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 
 import { BandMcpSseServer } from "../../src/mcp/sse";
-import { FakeTools } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
 
 describe("BandMcpSseServer", () => {
   const servers: BandMcpSseServer[] = [];

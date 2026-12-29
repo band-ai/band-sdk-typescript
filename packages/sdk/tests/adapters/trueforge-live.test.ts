@@ -19,9 +19,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { TrueForgeAdapter, type TrueForgeAdapterOptions } from "../../src/adapters/trueforge";
 import { createDeferred } from "../../src/core/deferred";
-import { AGENT_ID, BandPlatform, person, type RecordingRestApi } from "../support/bandPlatform";
-import { freePort, listenOnLoopback } from "../support/loopback";
-import { ScriptedModel, textOf } from "../support/scriptedModel";
+import { AGENT_ID, BandPlatform, person, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
+import { freePort, listenOnLoopback } from "../support/utils/loopback";
+import { ScriptedModel, textOf } from "../support/fakes/agents/scriptedModel";
 
 const URLS = (process.env.BAND_TRUEFORGE_LIVE_URLS ?? "").split(",").filter(Boolean);
 const HOST = process.env.BAND_TRUEFORGE_LIVE_HOST ?? "host.docker.internal";

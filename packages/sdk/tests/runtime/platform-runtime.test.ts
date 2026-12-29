@@ -15,8 +15,11 @@ import { agentFailure } from "../../src/core/providerFailure";
 import { SimpleAdapter } from "../../src/core/simpleAdapter";
 import { relayReply } from "../../src/core/turn";
 import { BandLink } from "../../src/platform/BandLink";
-import { FakeRestApi, FakeTransport, makeMessage, MISSING_REPLY, reportedFailures, type ReportedFailure } from "../support/testUtils";
-import { NO_REPLY_ARGS } from "../support/turnOutcomeContract";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { MISSING_REPLY, type ReportedFailure, reportedFailures } from "../support/utils/failures";
+import { makeMessage } from "../support/utils/messages";
+import { NO_REPLY_ARGS } from "../support/contracts/turnOutcomeContract";
 import { createDeferred } from "../../src/core/deferred";
 
 describe("PlatformRuntime", () => {

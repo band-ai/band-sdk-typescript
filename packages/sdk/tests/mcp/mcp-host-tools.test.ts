@@ -9,12 +9,13 @@ import { ACPClientAdapter } from "../../src/adapters/acp";
 import type { McpToolRegistration } from "../../src/mcp/registrations";
 import { createBandSdkMcpServer } from "../../src/mcp/sdk";
 import { BandMcpStdioServer, type BandMcpStdioServerOptions } from "../../src/mcp/stdio";
-import { BandPlatform, person } from "../support/bandPlatform";
-import { bandMcpAgent } from "../support/inMemoryAcpAgent";
+import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { bandMcpAgent } from "../support/fakes/agents/inMemoryAcpAgent";
 import { createDeferred } from "../../src/core/deferred";
 import { UnsupportedFeatureError } from "../../src/core/errors";
 import { trackTurn } from "../../src/core/turn";
-import { FakeTools, tmpRoot } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 const OTHER_ROOM = "room-2";

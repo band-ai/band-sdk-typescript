@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { scopedActivity } from "../support/scopedActivity";
+import { scopedActivity } from "../support/utils/scopedActivity";
 import { createDeferred } from "../../src/core/deferred";
 import { z } from "zod";
 

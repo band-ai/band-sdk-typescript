@@ -4,8 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { BandMcpServer } from "../../src/mcp/server";
-import { describeNestedObjectTool, type NestedObjectTool } from "../support/nestedObjectTool";
-import { FakeTools } from "../support/testUtils";
+import { describeNestedObjectTool, type NestedObjectTool } from "../support/contracts/nestedObjectTool";
+import { FakeTools } from "../support/fakes/band/fakeTools";
 
 describe("BandMcpServer", () => {
   const servers: BandMcpServer[] = [];

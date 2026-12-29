@@ -17,8 +17,11 @@ import {
 import { createNodeWebSocketFactory } from "../../src/platform/streaming/nodeWebSocketFactory";
 import type { ReconnectSnapshot } from "../../src/platform/streaming/transport";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
-import { FakePhoenixPeer, type UpgradeRefusal } from "../support/fakePhoenixPeer";
-import { FAKE_WIRE_CLOCK, FakeRestApi, RecordLog, advanceWireClock, fastSessionPolicy, recordConnectionChanges } from "../support/testUtils";
+import { FakePhoenixPeer, type UpgradeRefusal } from "../support/fakes/band/fakePhoenixPeer";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { recordConnectionChanges } from "../support/utils/connectionChanges";
+import { RecordLog } from "../support/utils/recordLog";
+import { advanceWireClock, FAKE_WIRE_CLOCK, fastSessionPolicy } from "../support/utils/wireClock";
 
 /**
  * Core `Session` as the transport's only reconnect policy, over the real

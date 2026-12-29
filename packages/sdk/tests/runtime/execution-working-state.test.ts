@@ -1,4 +1,4 @@
-import { AGENT_ID, AGENT_API_KEY, BandPlatform, person } from "../support/bandPlatform";
+import { AGENT_ID, AGENT_API_KEY, BandPlatform, person } from "../support/fakes/band/bandPlatform";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GenericAdapter } from "../../src/adapters/GenericAdapter";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
@@ -11,7 +11,10 @@ import { retainWorkingCycleUntil } from "../../src/runtime/workingState";
 import type { Preprocessor } from "../../src/contracts/protocols";
 import type { PlatformEvent } from "../../src/platform/events";
 import type { SessionConfig } from "../../src/runtime/types";
-import { FakeRestApi, FakeTransport, makeMessage, RecordLog } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { FakeTransport } from "../support/fakes/band/fakeTransport";
+import { makeMessage } from "../support/utils/messages";
+import { RecordLog } from "../support/utils/recordLog";
 
 const room = "room-1";
 afterEach(() => vi.useRealTimers());

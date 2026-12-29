@@ -26,15 +26,15 @@ import {
   PUSH_CAPABILITY,
   PUSH_INSTRUCTIONS,
   PUSH_METHOD,
-} from "../fixtures/stdioPushServer";
+} from "../support/child-programs/stdioPushServer";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform } from "../support/bandPlatform";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform } from "../support/fakes/band/bandPlatform";
 import { TASK_TOOL_NAMES } from "../../src/contracts/toolSchemas";
-import { FakeTools } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
 
-const PUSH_SERVER = fileURLToPath(new URL("../fixtures/stdioPushServer.ts", import.meta.url));
-const HOST = fileURLToPath(new URL("../fixtures/stdioHost.ts", import.meta.url));
+const PUSH_SERVER = fileURLToPath(new URL("../support/child-programs/stdioPushServer.ts", import.meta.url));
+const HOST = fileURLToPath(new URL("../support/child-programs/stdioHost.ts", import.meta.url));
 const NOT_RUNNING = "not running";
 // Larger than an OS pipe buffer, so one push fills it.
 const PIPE_FILLING_PUSH_BYTES = 256 * 1024;

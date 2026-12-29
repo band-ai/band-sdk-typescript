@@ -4,8 +4,8 @@ import {
   buildOmpACPExampleAdapter,
   createOmpACPAgent,
 } from "../../examples/omp-acp/01_basic_agent";
-import { firstAcpSystemPrompt } from "../support/exampleAcpTurn";
-import { tmpRoot } from "../support/testUtils";
+import { firstAcpSystemPrompt } from "./support/exampleAcpTurn";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 describe("omp-acp examples", () => {
   it("factory returns an agent that has not auto-started", () => {

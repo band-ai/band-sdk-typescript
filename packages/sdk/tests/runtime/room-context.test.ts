@@ -9,10 +9,11 @@ import type { RoomContextPage } from "../../src/contracts/protocols";
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import type { McpToolRegistration } from "../../src/mcp/registrations";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { bandMcpAgent } from "../support/inMemoryAcpAgent";
-import { buildFakeRestAdapter } from "../support/fakeRestAdapter";
-import { FakeRestApi, tmpRoot } from "../support/testUtils";
+import { AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { bandMcpAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { buildFakeRestAdapter } from "../support/fakes/band/fakeRestAdapter";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM = "room-1";
 

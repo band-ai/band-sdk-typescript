@@ -12,7 +12,7 @@ import {
 } from "../../src/contracts/memory";
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { makeRoster } from "../support/testUtils";
+import { makeRoster } from "../support/utils/messages";
 
 class CoverageRestApi {
   public readonly createChatMessage = vi.fn(async () => ({ ok: true }));

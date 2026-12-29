@@ -11,8 +11,8 @@ import { ClaudeCliAdapter, type ClaudeCliAdapterOptions, type ClaudePermissionDe
 import { BandMcpServer } from "../../src/mcp/server";
 import type { ClaudeExitInfo, ClaudeProcessOptions } from "../../src/adapters/claude-cli/client";
 import type { AgentEvent } from "../../src/contracts/events";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 /**
  * Opt-in check against the installed Claude Code CLI. The offline suites replay

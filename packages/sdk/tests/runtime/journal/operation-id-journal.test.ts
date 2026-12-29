@@ -15,13 +15,14 @@ import {
   operationFingerprint,
   validateOperationId,
 } from "../../../src/runtime/journal/operations";
-import { makeLoggerSpy, tmpRoot } from "../../support/testUtils";
+import { makeLoggerSpy } from "../../support/utils/loggerSpy";
+import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { AgentTools } from "../../../src/runtime/tools/AgentTools";
 import { AdmissionGuardError } from "../../../src/runtime/journal/journalTools";
 import { toolErrorResult } from "../../../src/runtime/messageDelivery";
 import { buildSingleContextRegistrations } from "../../../src/mcp/registrations";
 import { NO_REPLY_TOOL_NAME, OPERATION_ID_MAX_BYTES, SEND_MESSAGE_TOOL_NAME } from "../../../src/contracts/toolSchemas";
-import { ROOM, diskFull, engineFor, generationIn, holdJournalAppend, interceptJournalAppends, openRoom, recordTypes, roomFile, roomJournalIn } from "../../support/turnJournalSupport";
+import { ROOM, diskFull, engineFor, generationIn, holdJournalAppend, interceptJournalAppends, openRoom, recordTypes, roomFile, roomJournalIn } from "../../support/utils/turnJournalSupport";
 
 /** Band's answers, the way the generated client reports them. */
 const bandRefused = () =>

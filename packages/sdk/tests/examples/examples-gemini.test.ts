@@ -8,8 +8,8 @@ import {
   buildGeminiExampleAdapter,
   createGeminiAgent,
 } from "../../examples/gemini/01_basic_agent";
-import { CaptureToolCallingModel } from "../support/captureToolCallingModel";
-import { runToolCallingExampleTurn } from "../support/exampleTurn";
+import { CaptureToolCallingModel } from "../support/fakes/agents/captureToolCallingModel";
+import { runToolCallingExampleTurn } from "./support/exampleTurn";
 
 describe("gemini examples", () => {
   it("factory returns an agent that has not auto-started", () => {

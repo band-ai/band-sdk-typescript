@@ -5,8 +5,8 @@ import {
   buildOpenAIExampleAdapter,
   createOpenAIAgent,
 } from "../../examples/openai/01_basic_agent";
-import { CaptureToolCallingModel } from "../support/captureToolCallingModel";
-import { openAiToolNames, runToolCallingExampleTurn } from "../support/exampleTurn";
+import { CaptureToolCallingModel } from "../support/fakes/agents/captureToolCallingModel";
+import { openAiToolNames, runToolCallingExampleTurn } from "./support/exampleTurn";
 
 describe("openai examples", () => {
   it("factory returns an agent that has not auto-started", () => {

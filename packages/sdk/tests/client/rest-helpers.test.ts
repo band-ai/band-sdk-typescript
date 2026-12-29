@@ -4,7 +4,7 @@ import { DEFAULT_MAX_PAGES, DEFAULT_PAGE_SIZE } from "../../src/client/rest/pagi
 import type { BandLinkRestApi, PlatformChatMessage } from "../../src/client/rest/types";
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import { getRecentMessages, listAllPeers } from "../../src/rest";
-import { FakeRestApi } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
 
 /** A room's context: `count` text messages, oldest first, served by cursor as Band pages it. */
 class TextContextRest extends FakeRestApi {

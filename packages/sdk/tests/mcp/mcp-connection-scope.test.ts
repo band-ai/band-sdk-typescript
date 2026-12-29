@@ -11,7 +11,9 @@ import { ValidationError } from "../../src/core/errors";
 import { createBandMcpBackend } from "../../src/mcp/backends";
 import type { McpConnectionResolver, McpConnectionScope } from "../../src/mcp/connectionScope";
 import type { BandMcpServer } from "../../src/mcp/server";
-import { CallHolds, expectMcpServerStopped, FakeTools } from "../support/testUtils";
+import { FakeTools } from "../support/fakes/band/fakeTools";
+import { CallHolds } from "../support/utils/callHolds";
+import { expectMcpServerStopped } from "../support/utils/mcpServerStopped";
 
 const TOKEN = "a-stable-secret";
 const WORK_HEADER = "x-work";

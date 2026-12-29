@@ -5,7 +5,9 @@ import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors"
 import { ExecutionContext } from "../../src/runtime/ExecutionContext";
 import type { RestApi } from "../../src/client/rest/types";
 import { DEFAULT_CONTEXT_CACHE_TTL_SECONDS } from "../../src/runtime/types";
-import { FakeRestApi, makeLoggerSpy, makeMessage, wireMention } from "../support/testUtils";
+import { FakeRestApi } from "../support/fakes/band/fakeRestApi";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { makeMessage, wireMention } from "../support/utils/messages";
 
 const SECOND_PAGE = "cursor-2";
 

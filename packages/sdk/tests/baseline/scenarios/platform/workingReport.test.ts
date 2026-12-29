@@ -6,7 +6,7 @@ import { Agents } from "../../toolkit/agents";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
 import { createDeferred } from "../../../../src/core/deferred";
 import { ACTIVITY_EVENT, Rooms } from "../../toolkit/rooms";
-import { recordSuccessfulWorkingReports } from "../../../support/workingReports";
+import { recordSuccessfulWorkingReports } from "../../../support/utils/workingReports";
 
 const SCENARIO = scenarioId(CATEGORY.platform, "workingReport");
 

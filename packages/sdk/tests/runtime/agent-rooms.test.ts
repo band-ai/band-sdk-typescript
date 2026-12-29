@@ -10,9 +10,10 @@ import type { AgentEvent } from "../../src/contracts/events";
 import type { FrameworkAdapter } from "../../src/contracts/protocols";
 import { BandLink } from "../../src/platform/BandLink";
 import { createDeferred } from "../../src/core/deferred";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
-import { inMemoryAgent } from "../support/inMemoryAcpAgent";
-import { RecordLog, tmpRoot } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { inMemoryAgent } from "../support/fakes/agents/inMemoryAcpAgent";
+import { RecordLog } from "../support/utils/recordLog";
+import { tmpRoot } from "../support/utils/tempWorkspace";
 
 const ROOM_A = "room-a";
 const ROOM_B = "room-b";

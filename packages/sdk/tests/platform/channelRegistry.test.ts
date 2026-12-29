@@ -4,7 +4,7 @@ import { Epoch } from "../../src/core/epoch";
 import { NoopLogger } from "../../src/core/logger";
 import { ChannelRegistry } from "../../src/platform/streaming/ChannelRegistry";
 import type { JoinOptions } from "../../src/platform/streaming/transport";
-import { RecordLog } from "../support/testUtils";
+import { RecordLog } from "../support/utils/recordLog";
 
 /*
  * Phoenix 1.8.14 acknowledges `channel.leave()` locally and at once, so a held

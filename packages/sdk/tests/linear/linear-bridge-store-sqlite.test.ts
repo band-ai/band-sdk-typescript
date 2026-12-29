@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { afterEach, describe, expect, it } from "vitest";
-import { SKIP_WITHOUT_NODE_SQLITE } from "../support/nodeSqlite";
+import { SKIP_WITHOUT_NODE_SQLITE } from "./nodeSqlite";
 
 import { createSqliteSessionRoomStore, type SessionRoomStore } from "../../src/linear";
 

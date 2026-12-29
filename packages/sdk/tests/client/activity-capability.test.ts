@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityCapability } from "../../src/client/rest/activityCapability";
 import { createDeferred } from "../../src/core/deferred";
-import { activityPeer, json } from "../support/activityPeer";
+import { activityPeer, json } from "../support/fakes/band/activityPeer";
 
 afterEach(() => vi.useRealTimers());
 

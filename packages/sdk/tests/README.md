@@ -13,10 +13,48 @@ Put a test in the folder for the area it covers:
 | `packaging/` | public exports, import boundaries, the built package |
 | `brand-guards/` | repository-wide checks for old brand names; CI runs them on every PR |
 | `flows/` | a whole agent against a fake Band platform |
-| `support/` | shared helpers, fakes and contracts, with their own tests |
-| `fixtures/` | recorded data and child programs |
+| `support/` | helpers shared by several folders, see [Find a helper](#find-a-helper) |
+| `fixtures/` | recorded data, nothing that runs |
 
 CI runs `runtime/journal/` and `brand-guards/` by folder, so a test added there is picked up.
+
+## Find a helper
+
+`support/` is split by what a helper is. A helper only one folder needs sits in that folder, as in `examples/support/`.
+
+| Folder | Holds |
+|---|---|
+| `support/fakes/band/` | stand-ins for the Band platform |
+| `support/fakes/agents/` | stand-ins for agent CLIs, servers and models |
+| `support/contracts/` | test suites several adapters must pass |
+| `support/child-programs/` | programs a test starts as a separate process |
+| `support/utils/` | small helpers, one concern per file |
+| `support/live-report/` | the reporter for live runs |
+
+| You need | Start from (under `support/`) |
+|---|---|
+| A whole agent on a fake Band | `BandPlatform` in `fakes/band/bandPlatform.ts` |
+| The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
+| The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
+| A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
+| The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
+| A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
+| A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
+| Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
+| An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
+| Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
+| To check that a turn ends correctly | `describeTurnOutcomeContract()` in `contracts/turnOutcomeContract.ts` |
+| To check that a failed post is reported | `describeDeliveryContract()` in `contracts/deliveryContract.ts` |
+| To check a tool-calling loop | `describeToolRoundContract()` in `contracts/toolRoundContract.ts` |
+| To wait for something to happen | `RecordLog` in `utils/recordLog.ts` |
+| To hold a call and order a race | `CallHolds` in `utils/callHolds.ts` |
+| A message, mention or roster | `utils/messages.ts` |
+| To assert a failed turn | `utils/failures.ts` |
+| A request that hangs until aborted | `utils/hangingRequests.ts` |
+| A temporary folder | `tmpRoot()` in `utils/tempWorkspace.ts` |
+| A spy logger | `makeLoggerSpy()` in `utils/loggerSpy.ts` |
+| Turn-journal files and faults | `utils/turnJournalSupport.ts` |
+| Recorded provider traffic | `../fixtures/claudeCaptures.ts`, `../fixtures/providerTraces.ts` |
 
 `tests/baseline/` is the live baseline suite: scenarios against the real Band
 platform, fanned out across every adapter in its registry, with a scenario ×
