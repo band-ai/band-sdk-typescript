@@ -9,7 +9,7 @@ export {
   type CodexReasoningEffort,
   type CodexReasoningSummary,
   type CodexWebSearchMode,
-} from "./CodexRoomAgent";
+} from "./options";
 export {
   CodexAppServerStdioClient,
   CodexJsonRpcError,
