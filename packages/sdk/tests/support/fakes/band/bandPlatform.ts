@@ -317,6 +317,11 @@ export class RecordingRestApi extends FakeRestApi {
     return task;
   }
 
+  /** Someone joins a room the agent is in, as when a person invites them on Band. */
+  public join(roomId: string, participant: PlatformParticipant): void {
+    this.assertMember(roomId, "listChatParticipants").participants.push(participant);
+  }
+
   public removeRoom(roomId: string): void {
     this.rooms.delete(roomId);
   }

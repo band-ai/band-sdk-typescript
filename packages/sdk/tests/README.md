@@ -47,6 +47,8 @@ The common ones. If yours is not here, look through the folder above before writ
 | A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
 | Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
 | An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
+| An editor connected to an `ACPServer` over stdio pipes | `connectEditor()` in `fakes/agents/acpEditor.ts` |
+| A Codex app-server that runs one scripted turn | `codexCompleting()` in `fakes/agents/scriptedCodex.ts` |
 | An ACP connection made of spies | `buildMockConnection()` in `fakes/agents/mockAcpConnection.ts` |
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
 | Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
