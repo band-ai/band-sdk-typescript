@@ -3,7 +3,6 @@ import type {
   ClientSideConnection,
   InitializeResponse,
   McpServer,
-  PermissionOption,
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionConfigOption,
@@ -18,7 +17,7 @@ import { rethrowIfRecoverableTurnFailure } from "../../core/errors";
 import { createDeferred, type Deferred } from "../../core/deferred";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { renderSystemPrompt } from "../../runtime/prompts";
-import { observedToolName, SessionUpdateEvents } from "./observedEvents";
+import { SessionUpdateEvents } from "./observedEvents";
 import { systemUpdateParts } from "../shared/conversationPrompt";
 import { asErrorMessage } from "../../core/coercion";
 import { roomContextLines } from "../shared/roomContext";
@@ -38,21 +37,12 @@ import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
 import { ACP_PERMISSION_METHOD, BandACPClient, type PromptActivity } from "./client";
 import { DEFAULT_TURN_TIMEOUT_MS, type ACPRoomAgentOptions } from "./clientOptions";
 import { configureSession, SESSION_CALL_TIMEOUT_MS, type SessionSettings } from "./configureSession";
-import {
-  choosePermissionOption,
-  type ACPClientConnectionFactory,
-  type ACPClientExtensionHandler,
-  type ACPClientConnectionHandle,
-  type ACPPermissionAbandonReason,
-  type ACPPermissionEndReason,
-  type ACPPermissionRequest,
-} from "./types";
+import type { ACPClientConnectionFactory, ACPClientConnectionHandle, ACPClientExtensionHandler } from "./types";
 import { raceAgainstConnectionClose, retiresConnection, stoppingBackendFirst, type LiveConnection } from "./liveConnection";
 import { acpModule } from "./loader";
+import { CANCELLED_PERMISSION_RESPONSE, PermissionRequests } from "./permissionRequests";
 import { buildSessionMcpServers, mcpTransport } from "./sessionMcpServers";
 import { createSubprocessConnection } from "./subprocessConnection";
-
-const CANCELLED_PERMISSION_RESPONSE: RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
 
 // Bounds `initialize` and `authenticate`, which the SDK also never times out
 // (see `SESSION_CALL_TIMEOUT_MS`).
@@ -111,7 +101,6 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
   // pruned with its connection: a turn whose connection closed under it still
   // reads this afterwards.
   private readonly bootstrappedSessions = new Set<string>()
-  private readonly pendingPermissions = new Map<string /* sessionKey */, Set<AbortController>>()
   private readonly sessionsInFlight = new Map<string /* roomId */, Promise<string>>()
   private readonly roomTurns = createRoomTurnLock()
   // The turn holding each room, so `cancelTurn` can reach its prompt.
@@ -122,9 +111,8 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
   // time it would link/activate a session, it was superseded and must not.
   private readonly roomGeneration = new Map<string /* roomId */, number>()
 
-  private readonly resolvePermission?: (request: ACPPermissionRequest, signal: AbortSignal) => Promise<string | undefined>
+  private readonly permissions: PermissionRequests
   private readonly sessionSettings: SessionSettings
-  private readonly permissionTimeoutMs: number
   private readonly turnTimeoutMs: number
   private readonly logger: Logger
   private readonly observer: AgentEventListener
@@ -159,20 +147,25 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     this.connectionFactory = options.connectionFactory
     this.extensionHandler = options.extensionHandler
 
-    this.resolvePermission = options.resolvePermission
     this.logger = resolveLogger(options.logger)
     this.observer = options.observer
     this.sessionEvents = new SessionUpdateEvents(options.roomId, this.observer)
     this.customSection = options.customSection
     this.sessionMeta = options.sessionMeta
-    this.permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS
+    const permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS
+    this.permissions = new PermissionRequests({
+      resolvePermission: options.resolvePermission,
+      timeoutMs: permissionTimeoutMs,
+      observer: this.observer,
+      logger: this.logger,
+    })
     this.sessionSettings = {
       provider: this.provider,
       resolveSessionMode: options.resolveSessionMode,
       requireSessionMode: options.requireSessionMode,
       resolveSessionConfig: options.resolveSessionConfig,
       resolveSessionModel: options.resolveSessionModel,
-      selectionTimeoutMs: this.permissionTimeoutMs,
+      selectionTimeoutMs: permissionTimeoutMs,
       logger: this.logger,
     }
     this.turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS
@@ -465,7 +458,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     this.onTurnCancelled(roomId)
     const prompt = turn.prompt
     if (prompt) {
-      this.cancelPendingPermissions(prompt.sessionKey, "turn-cancelled")
+      this.permissions.cancel(prompt.sessionKey, "turn-cancelled")
       try {
         await prompt.connection.cancel({ sessionId: prompt.sessionId })
         this.logger.debug("acp_client.cancel_sent", { roomId, sessionId: prompt.sessionId })
@@ -522,7 +515,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       owner.client?.resetChunks(owner.sessionId)
       this.activeSessions.delete(key)
       this.bootstrappedSessions.delete(key)
-      this.cancelPendingPermissions(key, "room-closed")
+      this.permissions.cancel(key, "room-closed")
     }
   }
 
@@ -552,7 +545,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     for (const roomId of this.roomGeneration.keys()) {
       this.nextRoomGeneration(roomId)
     }
-    this.cancelAllPendingPermissions("adapter-stopped")
+    this.permissions.cancelAll("adapter-stopped")
 
     live?.client.retire()
 
@@ -1118,55 +1111,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       return CANCELLED_PERMISSION_RESPONSE
     }
 
-    const turn = this.activeTurns.get(roomId)
-    if (turn?.cancelled) {
-      // A cancelled turn approves nothing more; the room's next turn can.
-      return CANCELLED_PERMISSION_RESPONSE
-    }
-
-    // Tracked before the observer runs: a sink attached directly through
-    // `attachObserver` may call back synchronously, and its cancel must reach this request.
-    const controller = this.resolvePermission ? new AbortController() : undefined
-    if (controller) {
-      this.trackPending(key, controller)
-    }
-    const toolCallId = params.toolCall.toolCallId
-    const toolName = observedToolName(params.toolCall)
-    this.observer({
-      type: "approval.requested",
-      roomId,
-      toolCallId,
-      ...(toolName !== undefined ? { toolName } : {}),
-      options: params.options.map(({ optionId, name, kind }) => ({ optionId, name, kind })),
-    })
-    let response: RequestPermissionResponse
-    if (controller?.signal.aborted || turn?.cancelled) {
-      // `resolveManually` never runs to untrack it.
-      if (controller) {
-        this.untrackPending(key, controller)
-      }
-      response = CANCELLED_PERMISSION_RESPONSE
-    } else {
-      try {
-        response = await this.handlePermissionRequest(tools, roomId, params, turn, controller, key)
-      } catch (error) {
-        this.logger.warn("permission handling failed; cancelling the request", {
-          sessionId: params.sessionId,
-          roomId,
-          error: String(error),
-        })
-        response = CANCELLED_PERMISSION_RESPONSE
-      }
-    }
-    const { outcome } = response
-    this.observer({
-      type: "approval.resolved",
-      roomId,
-      toolCallId,
-      outcome: outcome.outcome,
-      ...(outcome.outcome === "selected" ? { optionId: outcome.optionId } : {}),
-    })
-    return response
+    return this.permissions.answer(params, { key, roomId, tools, turn: this.activeTurns.get(roomId) })
   }
 
   private promptActivity(tools: TurnTools): PromptActivity {
@@ -1180,208 +1125,8 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
   }
 
   protected isHumanDecision(method: string, params: Record<string, unknown>): boolean {
-    return method === ACP_PERMISSION_METHOD && this.resolvePermission !== undefined &&
+    return method === ACP_PERMISSION_METHOD && this.permissions.manual &&
       Array.isArray(params.options) && params.options.length > 0
-  }
-
-  private async handlePermissionRequest(
-    tools: TurnTools,
-    roomId: string,
-    params: RequestPermissionRequest,
-    turn: ActiveTurn | undefined,
-    controller: AbortController | undefined,
-    pendingKey: string,
-  ): Promise<RequestPermissionResponse> {
-    const toolName = params.toolCall.title ?? "unknown"
-
-    // Only the auto path can be decided synchronously; the manual path's
-    // real outcome isn't known until a human answers or times out. This is
-    // the only value `auto_allowed` can honestly report at emit time, and it
-    // reflects *this specific request*'s real outcome — including the
-    // empty-`options` edge case `choosePermissionOption` maps to `null`
-    // (and `toResponse` below maps to `cancelled`, never "auto-allowed").
-    const autoSelection = this.resolvePermission ? undefined : choosePermissionOption(params.options)
-
-    // A room's only way to learn a request is pending at all — if it never
-    // posts, no human can honestly be said to have been asked, so this
-    // request must end cancelled regardless of what `resolveManually`
-    // separately produces (it may already be racing toward a real answer).
-    // Tracked outside the `Promise.all` below rather than inferred from
-    // timing, so a resolver that happens to answer before this rejection is
-    // even observed still can't slip a `selected` outcome past it.
-    let requestEventFailed = false
-
-    const [, resolvedChosenId] = await Promise.all([
-      // Started immediately rather than serialized in front of a manual
-      // wait that can take up to `permissionTimeoutMs`.
-      tools.sendEvent(`Permission requested: ${toolName}`, "tool_call", {
-        permission_request: true,
-        tool_name: toolName,
-        tool_call_id: params.toolCall.toolCallId,
-        acp_session_id: params.sessionId,
-        auto_allowed: autoSelection !== undefined && autoSelection !== null,
-      }).catch((error) => {
-        requestEventFailed = true
-        this.logger.warn("failed to post the permission-requested event; cancelling the request", {
-          roomId,
-          sessionId: params.sessionId,
-          error: String(error),
-        })
-        // Unblocks `resolveManually` immediately rather than leaving it to
-        // run out the full `permissionTimeoutMs` for a request that's
-        // already decided.
-        if (controller) {
-          this.abandon(controller, "no-answer")
-        }
-      }),
-      controller
-        ? this.resolveManually(roomId, params, controller, pendingKey)
-        : Promise.resolve(autoSelection?.optionId),
-    ])
-
-    // Checked again here: an answer that raced the turn's cancel must not approve.
-    const chosenId = requestEventFailed || turn?.cancelled ? undefined : resolvedChosenId
-    const response = this.toResponse(chosenId, params.options, { roomId, sessionId: params.sessionId })
-
-    // Derived from the same response just computed, not from a separate
-    // "did resolveManually run to an answer" check: `settled` means this
-    // request's own outcome was a real, offered selection; anything else
-    // that wasn't already an external teardown (`cancelPendingPermissions` /
-    // `cancelAllPendingPermissions` / the timeout above, all of which abort
-    // before this point is ever reached) is `no-answer` — the request ran
-    // its own course without producing a usable one.
-    if (controller && !controller.signal.aborted) {
-      this.abandon(controller, response.outcome.outcome === "selected" ? "settled" : "no-answer")
-    }
-
-    return response
-  }
-
-  // `undefined`, or an id absent from this request's own `options` (a buggy
-  // or stale caller), both map to `cancelled` — never silently treated as a
-  // deny. A real match, reject-kind options included, maps to `selected`.
-  private toResponse(
-    chosenId: string | undefined,
-    options: PermissionOption[],
-    context: { roomId: string; sessionId: string },
-  ): RequestPermissionResponse {
-    if (chosenId === undefined) {
-      return CANCELLED_PERMISSION_RESPONSE
-    }
-
-    if (!options.some((option) => option.optionId === chosenId)) {
-      // Warned, not silent: a consumer whose chosen id never applies looks
-      // exactly like a user who dismissed the prompt.
-      this.logger.warn("resolvePermission chose an option this request does not offer", {
-        ...context,
-        chosenId,
-        optionIds: options.map((option) => option.optionId),
-      })
-      return CANCELLED_PERMISSION_RESPONSE
-    }
-
-    return { outcome: { outcome: "selected", optionId: chosenId } }
-  }
-
-  // Races the caller-supplied resolver against `controller`'s abort signal,
-  // which is the request's single termination channel: the timeout below
-  // fires it with `"timeout"`, and `cancelPendingPermissions` /
-  // `cancelAllPendingPermissions` fire it with the reason their caller
-  // supplies. `controller` is the same object tracked in `pendingPermissions`,
-  // so there is exactly one cancellation channel here, not a second
-  // hand-rolled one alongside it.
-  private async resolveManually(
-    roomId: string,
-    params: RequestPermissionRequest,
-    controller: AbortController,
-    pendingKey: string,
-  ): Promise<string | undefined> {
-    const abandoned = new Promise<undefined>((resolve) => {
-      controller.signal.addEventListener("abort", () => resolve(undefined))
-    })
-    const timer = setTimeout(() => this.abandon(controller, "timeout"), this.permissionTimeoutMs)
-
-    try {
-      return await Promise.race([
-        // `resolvePermission` is caller-supplied; nothing guarantees it's
-        // `async` or otherwise well-behaved. `Promise.resolve().then(...)`
-        // normalizes a synchronous throw the same way it normalizes a
-        // rejected promise, so both land in the `.catch` below rather than
-        // escaping this race uncaught.
-        Promise.resolve()
-          .then(() => this.resolvePermission!({ ...params, roomId }, controller.signal))
-          .then((chosenId) => this.discardLateAnswer(chosenId, controller, roomId, params.sessionId))
-          .catch((error) => {
-            this.logger.warn("resolvePermission threw; treating as no answer", { error: String(error) })
-            return undefined
-          }),
-        abandoned,
-      ])
-    } finally {
-      clearTimeout(timer)
-      // Answered or given up: a cleanup from here on must not abort it.
-      this.untrackPending(pendingKey, controller)
-      // The final abort reason is decided by `handlePermissionRequest`, once
-      // the actual `RequestPermissionResponse` is known — not here, and not
-      // unconditionally `"settled"`: that would contradict a response that
-      // ends up `cancelled` for a reason other than external teardown (an
-      // invalid/missing answer, or the permission-requested event itself
-      // failing to post).
-    }
-  }
-
-  // An answer that lands after the request was given up on can no longer be
-  // honoured — the response has already gone back to the agent. It is dropped
-  // either way; warning is what makes "my click did nothing" explicable.
-  private discardLateAnswer(
-    chosenId: string | undefined,
-    controller: AbortController,
-    roomId: string,
-    sessionId: string,
-  ): string | undefined {
-    if (!controller.signal.aborted || chosenId === undefined) {
-      return chosenId
-    }
-
-    this.logger.warn("resolvePermission answered after the request was abandoned; discarding", {
-      roomId,
-      sessionId,
-      chosenId,
-      reason: String(controller.signal.reason),
-    })
-    return undefined
-  }
-
-  // The only place a permission's controller is ever aborted, so every
-  // `signal.reason` a consumer can observe comes from the documented union.
-  private abandon(controller: AbortController, reason: ACPPermissionEndReason): void {
-    controller.abort(reason)
-  }
-
-  private trackPending(sessionId: string, controller: AbortController): void {
-    const pending = this.pendingPermissions.get(sessionId) ?? new Set<AbortController>()
-    pending.add(controller)
-    this.pendingPermissions.set(sessionId, pending)
-  }
-
-  private untrackPending(sessionId: string, controller: AbortController): void {
-    const pending = this.pendingPermissions.get(sessionId)
-    pending?.delete(controller)
-    if (pending?.size === 0) {
-      this.pendingPermissions.delete(sessionId)
-    }
-  }
-
-  private cancelPendingPermissions(sessionId: string, reason: ACPPermissionAbandonReason): void {
-    for (const controller of this.pendingPermissions.get(sessionId) ?? []) {
-      this.abandon(controller, reason)
-    }
-  }
-
-  private cancelAllPendingPermissions(reason: ACPPermissionAbandonReason): void {
-    for (const sessionId of this.pendingPermissions.keys()) {
-      this.cancelPendingPermissions(sessionId, reason)
-    }
   }
 
   private pruneConnectionGeneration(generation: number): void {
@@ -1391,11 +1136,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         this.activeSessions.delete(key)
       }
     }
-    for (const key of [...this.pendingPermissions.keys()]) {
-      if (key.startsWith(prefix)) {
-        this.cancelPendingPermissions(key, "connection-lost")
-      }
-    }
+    this.permissions.cancelByKeyPrefix(prefix, "connection-lost")
   }
 
   private async flushChunks(input: {
