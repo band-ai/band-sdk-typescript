@@ -1217,6 +1217,23 @@ describe("CodexAdapter", () => {
       });
     });
 
+    it("does not reach a session reset after the rejected turn", async () => {
+      const client = new FakeCodexClient({
+        requestHandler: rejectFirstTurnStart(new CodexJsonRpcError(-32600, "model not available")),
+        events: answer,
+      });
+      const adapter = new CodexAdapter({ factory: async () => client, config: { cwd: tmpRoot() } });
+      await using platform = await BandPlatform.start(adapter, [person("owner")]);
+      platform.rest.remember("room-1", remembered("earlier", "the launch code is 42"));
+      const room = await platform.room("room-1");
+
+      expect((await room.sayAndSettle("owner", "first")).outcome).toBe("failed");
+      const reset = await room.say("owner", "start over", { metadata: { linear_reset_room_session: true } });
+      expect(await room.outcome(reset)).toBe("processed");
+
+      expect(turnInputsOf([client])[1]).toEqual(["[owner]: start over"]);
+    });
+
     it("keeps re-sent history in time order, and entries without an id apart", async () => {
       const client = new FakeCodexClient({
         requestHandler: rejectFirstTurnStart(new CodexJsonRpcError(-32600, "model not available")),
