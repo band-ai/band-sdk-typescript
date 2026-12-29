@@ -1,6 +1,17 @@
 # Changelog
 
 
+## [4.1.1](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.1.0...sdk-v4.1.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **adapters:** free a disconnected editor's ACP session and route by the shown mode ([#520](https://github.com/band-ai/band-sdk-typescript/issues/520)) ([3ac9899](https://github.com/band-ai/band-sdk-typescript/commit/3ac9899886569314814d2db75eff87b3f171c577))
+* **adapters:** keep the room history until Codex accepts a turn ([#512](https://github.com/band-ai/band-sdk-typescript/issues/512)) ([68600c5](https://github.com/band-ai/band-sdk-typescript/commit/68600c579a355740a701d8ac208f9af356973923))
+* **adapters:** stop OpenCode without waiting out a retry backoff ([#509](https://github.com/band-ai/band-sdk-typescript/issues/509)) ([7a8baf5](https://github.com/band-ai/band-sdk-typescript/commit/7a8baf5ab999c224b24a126df44312abdf617847))
+* **adapters:** strip Letta mentions and trailing slashes in linear time ([#522](https://github.com/band-ai/band-sdk-typescript/issues/522)) ([4cd5e0f](https://github.com/band-ai/band-sdk-typescript/commit/4cd5e0f473c9d3ff9681e3c628b3fd3dcf8f6f41))
+* **linear:** keep rooms, sessions and cancellations when events overlap ([#513](https://github.com/band-ai/band-sdk-typescript/issues/513)) ([d26edf7](https://github.com/band-ai/band-sdk-typescript/commit/d26edf79ce4c30835bdd3518de3ac93e594df1c2))
+
 ## [4.1.0](https://github.com/band-ai/band-sdk-typescript/compare/sdk-v4.0.1...sdk-v4.1.0) (2026-12-28)
 
 
