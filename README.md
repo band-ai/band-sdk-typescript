@@ -50,6 +50,7 @@ pnpm add @anthropic-ai/claude-agent-sdk  # Claude Agent SDK
 pnpm add @openai/codex-sdk               # OpenAI Codex
 pnpm add @langchain/langgraph @langchain/core  # LangGraph
 pnpm add @a2a-js/sdk                     # A2A bridge/gateway
+pnpm add @truefoundry/trueforge-sdk@0.191 @modelcontextprotocol/sdk  # TrueForge
 ```
 
 Requires Node.js 22+.
@@ -355,7 +356,7 @@ await agent.run();
 
 ### TrueForge
 
-Run an agent saved in [TrueForge](https://trueforge.dev) 0.191 (`pnpm add @truefoundry/trueforge-sdk`):
+Run an agent saved in [TrueForge](https://trueforge.dev) 0.191 (`pnpm add @truefoundry/trueforge-sdk@0.191 @modelcontextprotocol/sdk`):
 
 ```ts
 import { Agent, TrueForgeAdapter, loadAgentConfig } from "@band-ai/sdk";

@@ -7,6 +7,7 @@ import type { Logger } from "../../core/logger";
 import { resolveLogger } from "../../core/logger";
 import { rethrowIfRecoverableTurnFailure, type RecoverableTurnError } from "../../core/errors";
 import { Deadline } from "../../core/deadline";
+import { delayUntilStopped } from "../../core/signals";
 import { createDeferred } from "../../core/deferred";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
@@ -186,6 +187,8 @@ interface Connection {
   /** Resolves once Band's tools are registered, or failed to be. */
   readonly ready: Promise<OpencodeClientLike>;
   readonly events: Promise<void>;
+  /** Aborted when shutdown begins. */
+  readonly closing: AbortController;
 }
 
 interface RoomState {
@@ -498,11 +501,13 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
   private connect(): Connection {
     const client = this.clientFactory(this.config);
     const backend = this.startMcpBackend();
+    const closing = new AbortController();
     return {
       client,
       backend,
       ready: this.registerMcpBackend(client, backend).then(() => client),
-      events: this.runEventLoop(client),
+      events: this.runEventLoop(client, closing.signal),
+      closing,
     };
   }
 
@@ -558,6 +563,7 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     if (!connection) {
       return;
     }
+    connection.closing.abort();
     // The client closes first, so a backend still starting can't register through it; that backend is stopped once it listens.
     try {
       await this.closeClient(connection.client);
@@ -575,24 +581,23 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
   }
 
   // Bound to one client: a closed client's stream ends without throwing, and must not move on to its successor.
-  // Its first pass needs no check, since it starts before `connect` returns the connection that owns it.
-  private async runEventLoop(client: OpencodeClientLike): Promise<void> {
+  private async runEventLoop(client: OpencodeClientLike, closing: AbortSignal): Promise<void> {
     let retryDelayMs: number = EVENT_STREAM_RETRY_MS.initial;
-    do {
+    while (!closing.aborted) {
       try {
         for await (const event of client.iterEvents()) {
           retryDelayMs = EVENT_STREAM_RETRY_MS.initial;
           await this.handleEvent(event);
         }
       } catch (error) {
-        if (this.connection?.client !== client) {
+        if (closing.aborted) {
           return;
         }
         this.logger.warn("OpenCode event stream failed", { error, retryDelayMs });
-        await new Deadline(retryDelayMs).expired;
+        await delayUntilStopped(retryDelayMs, closing);
         retryDelayMs = Math.min(retryDelayMs * 2, EVENT_STREAM_RETRY_MS.max);
       }
-    } while (this.connection?.client === client);
+    }
   }
 
   private async handleEvent(event: Record<string, unknown>): Promise<void> {

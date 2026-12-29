@@ -5,7 +5,7 @@
  * OpenCode was sent, and how the platform settled each message.
  */
 import { chatRoomTopic } from "@band-ai/band-sdk-core";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { HttpOpencodeClient, OpencodeAdapter, type OpencodeAdapterConfig } from "../../src/adapters/opencode";
@@ -20,6 +20,7 @@ import type { BandMcpServer } from "../../src/mcp/server";
 import { FakeTools } from "../support/fakes/band/fakeTools";
 import { CallHolds } from "../support/utils/callHolds";
 import { MISSING_REPLY, type ReportedFailure } from "../support/utils/failures";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 import { expectMcpServerStopped } from "../support/utils/mcpServerStopped";
 import { makeMessage } from "../support/utils/messages";
 import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
@@ -38,6 +39,8 @@ const TURN_TIMEOUT_MS = 120_000;
 // The default cadence of the working-state heartbeat.
 const WORKING_HEARTBEAT_MS = 3000;
 const SHORT_DEADLINE_MS = 30_000;
+// How long the OpenCode SDK first waits before it asks for a failed event stream again.
+const SDK_EVENT_RETRY_MS = 3000;
 
 // OpenCode's Band tools are room-scoped: every call names its room.
 const ROOM = { room_id: "room-1" };
@@ -827,6 +830,64 @@ describe("OpenCode in a Band room", () => {
 
     await expect(session.adapter.onRuntimeStop()).rejects.toThrow("close failed");
     await expectMcpServerStopped(url);
+  });
+
+  it("waits out the backoff before asking an unavailable OpenCode for its events again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await using server = await FakeOpencodeServer.start();
+    server.failNext("GET /event", { status: 503, body: "starting up" });
+    const backingOff = createDeferred();
+    const schedule = globalThis.setTimeout;
+    using _scheduled = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+      if (ms === SDK_EVENT_RETRY_MS) backingOff.resolve();
+      return schedule(run, ms);
+    }) as typeof setTimeout);
+    const client = new HttpOpencodeClient({ baseUrl: server.url });
+    const firstEvent = client.iterEvents()[Symbol.asyncIterator]().next();
+
+    await backingOff.promise;
+    await vi.advanceTimersByTimeAsync(SDK_EVENT_RETRY_MS - 1);
+    expect(server.eventStreamCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await firstEvent).value).toMatchObject({ type: "server.connected" });
+    expect(server.eventStreamCount).toBe(2);
+    await client.close();
+  });
+
+  describe("stops without waiting out an event stream retry", () => {
+    // Nothing advances the clock, so a stop that waits for a backoff never returns.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+
+    it("when OpenCode has not answered the event stream yet", async () => {
+      await using session = await opencodeRoom();
+      const { room, server } = session;
+      const events = server.hold("GET /event");
+      server.failNext("POST /session", { status: 503, body: "starting up" });
+      expect(await room.outcome(await room.say(OWNER, "Hello"))).toBe("failed");
+      await events.sending;
+
+      await session.adapter.onRuntimeStop();
+    });
+
+    it("when the OpenCode client never started", async () => {
+      class UnstartableClient extends HttpOpencodeClient {
+        protected override createRuntime(): Promise<never> {
+          return Promise.reject(new Error("opencode is not installed"));
+        }
+      }
+      const retrying = createDeferred();
+      const logger = makeLoggerSpy();
+      logger.warn.mockImplementation((message: string) => {
+        if (message === "OpenCode event stream failed") retrying.resolve();
+      });
+      await using session = await opencodeRoom({}, { clientFactory: ({ baseUrl }) => new UnstartableClient({ baseUrl }), logger });
+      expect(await session.room.outcome(await session.room.say(OWNER, "Hello"))).toBe("failed");
+      await retrying.promise;
+
+      await session.adapter.onRuntimeStop();
+    });
   });
 
   it("starts a second room's first turn only once OpenCode has Band's tools", async () => {

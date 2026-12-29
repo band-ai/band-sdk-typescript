@@ -125,6 +125,8 @@ export class FakeOpencodeServer implements AsyncDisposable {
 
   public static async start(): Promise<FakeOpencodeServer> {
     const server = new FakeOpencodeServer();
+    // Node's fetch checks a reused idle socket on a `setTimeout`, so a test that fakes timers would stall on one.
+    server.http.maxRequestsPerSocket = 1;
     await new Promise<void>((resolve) => server.http.listen(0, "127.0.0.1", resolve));
     server.port = (server.http.address() as AddressInfo).port;
     return server;

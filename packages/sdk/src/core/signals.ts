@@ -1,3 +1,5 @@
+import { Deadline } from "./deadline";
+
 /** A signal that aborts with `signal` or, when given, `extra`, whichever aborts first. */
 export function eitherSignal(signal: AbortSignal, extra?: AbortSignal): AbortSignal {
   return extra ? AbortSignal.any([signal, extra]) : signal;
@@ -31,4 +33,10 @@ export async function untilStopped(
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
+}
+
+/** Waits `ms`, or only until `signal` aborts, so a retry's backoff never holds up a stop. */
+export async function delayUntilStopped(ms: number, signal: AbortSignal): Promise<void> {
+  using deadline = new Deadline(ms);
+  await untilStopped(deadline.expired, signal, () => undefined);
 }
