@@ -6,11 +6,17 @@ import { describe, expect, it } from "vitest";
 
 import { CodexAdapter, type CodexAdapterConfig } from "../../src/adapters/codex";
 import { codexCompleting, type CodexItem } from "../support/fakes/agents/scriptedCodex";
-import { BandPlatform, person } from "../support/fakes/band/bandPlatform";
+import { BandPlatform, person, type Posted } from "../support/fakes/band/bandPlatform";
 import { tmpRoot } from "../support/utils/tempWorkspace";
 
 // The adapter's own record of the room's Codex thread, not something Codex did.
 const SESSION_RECORD = "task";
+
+/** An event's type, and the tool it names or the text it carries. */
+function describeEvent({ messageType, content }: Posted): string {
+  const names = messageType === "tool_call" || messageType === "tool_result";
+  return `${messageType} ${names ? (JSON.parse(content) as { name: string }).name : content}`;
+}
 
 /** Runs one turn in which Codex completes `items`, and returns the events the room was shown. */
 async function roomShown(items: readonly CodexItem[], config: Partial<CodexAdapterConfig> = {}) {
@@ -27,9 +33,7 @@ async function roomShown(items: readonly CodexItem[], config: Partial<CodexAdapt
     results: parsed("tool_result"),
     thoughts: session.room.events("thought").map(({ content }) => content),
     /** What the room was shown of the turn, in order: each event's type, and the tool or text it carries. */
-    sequence: session.room.posted.filter(({ messageType }) => messageType !== SESSION_RECORD).map(({ messageType, content }) => (
-      messageType === "tool_call" || messageType === "tool_result" ? `${messageType} ${(JSON.parse(content) as { name: string }).name}` : `${messageType} ${content}`
-    )),
+    sequence: session.room.posted.filter(({ messageType }) => messageType !== SESSION_RECORD).map(describeEvent),
   };
 }
 
@@ -45,11 +49,14 @@ describe("what a Band room is shown of a Codex turn", () => {
       { type: "commandExecution", id: "item-1", command: "sleep 99", cwd: "/repo", aggregatedOutput: null, exitCode: null, status: "declined" },
       { name: "exec", args: { command: "sleep 99", cwd: "/repo" }, output: "declined" }],
     ["a file edit with the files it changed",
-      { type: "fileChange", id: "item-1", changes: [{ path: "src/a.ts", kind: "update" }, { path: "src/b.ts", kind: "add" }], status: "completed" },
-      { name: "file_edit", args: { files: ["src/a.ts", "src/b.ts"] }, output: "completed" }],
+      { type: "fileChange", id: "item-1", changes: [{ path: "src/a.ts", kind: "update" }, { path: "src/b.ts", kind: "add" }], status: "declined" },
+      { name: "file_edit", args: { files: ["src/a.ts", "src/b.ts"] }, output: "declined" }],
     ["an MCP tool call with its result",
       { type: "mcpToolCall", id: "item-1", server: "github", tool: "list_issues", arguments: { repo: "band" }, result: { count: 2 }, error: null },
       { name: "mcp:github/list_issues", args: { repo: "band" }, output: "{\"count\":2}" }],
+    ["an MCP tool call by its result when it also reports an error",
+      { type: "mcpToolCall", id: "item-1", server: "github", tool: "list_issues", arguments: { repo: "band" }, result: { count: 1 }, error: { message: "partial" } },
+      { name: "mcp:github/list_issues", args: { repo: "band" }, output: "{\"count\":1}" }],
     ["a failed MCP tool call with its error",
       { type: "mcpToolCall", id: "item-1", server: "github", tool: "list_issues", arguments: { repo: "band" }, result: null, error: { message: "rate limited" } },
       { name: "mcp:github/list_issues", args: { repo: "band" }, output: "{\"message\":\"rate limited\"}" }],
@@ -127,7 +134,12 @@ describe("what a Band room is shown of a Codex turn", () => {
     const toolsOnly = await roomShown(items, { emitThoughtEvents: false });
     const thoughtsOnly = await roomShown(items, { enableExecutionReporting: false });
 
-    expect(toolsOnly).toMatchObject({ thoughts: [], calls: [expect.objectContaining({ name: "view_image" })] });
-    expect(thoughtsOnly).toMatchObject({ thoughts: ["run the tests"], calls: [], results: [] });
+    const image = { name: "view_image", tool_call_id: "img-1" };
+    expect(toolsOnly.thoughts).toEqual([]);
+    expect(toolsOnly.calls).toEqual([{ ...image, args: { path: "/repo/shot.png" } }]);
+    expect(toolsOnly.results).toEqual([{ ...image, output: "viewed" }]);
+    expect(thoughtsOnly.thoughts).toEqual(["run the tests"]);
+    expect(thoughtsOnly.calls).toEqual([]);
+    expect(thoughtsOnly.results).toEqual([]);
   });
 });

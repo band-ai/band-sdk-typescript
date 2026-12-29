@@ -4,18 +4,18 @@
  * against a fake Band. Each flow asserts what the editor was told and what the
  * session's Band room saw.
  */
-import { RequestError, type ContentBlock } from "@agentclientprotocol/sdk";
+import { PROTOCOL_VERSION, RequestError, type ContentBlock } from "@agentclientprotocol/sdk";
 import { AgentFailure } from "@band-ai/band-sdk-core";
 import { describe, expect, it } from "vitest";
 
 import { ACPServer, BandACPServerAdapter, type ACPServerOptions, type BandACPServerAdapterOptions } from "../../src/adapters/acp";
+import { ACP_LOCAL_FAILURE_PROVIDER } from "../../src/adapters/acp/failure";
 import { connectEditor, type AcpEditor } from "../support/fakes/agents/acpEditor";
-import { agent, BandPlatform, RecordingRestApi, type BandRoom } from "../support/fakes/band/bandPlatform";
+import { agent, BandPlatform, RecordingRestApi, type BandRoom, type Posted } from "../support/fakes/band/bandPlatform";
 
 const CODEX = "codex";
 const REVIEWER = "reviewer";
 const PEERS = [agent(CODEX), agent(REVIEWER)];
-const PROTOCOL_VERSION = 1;
 
 const NOT_FOUND = RequestError.resourceNotFound().code;
 const AUTH_REQUIRED = RequestError.authRequired().code;
@@ -62,8 +62,8 @@ async function startBridge(
     openSession: async (cwd, peers = [CODEX]) => {
       const { sessionId } = await editor.connection.newSession({ cwd, mcpServers: [] });
       const room = roomOf(sessionId);
-      // The room starts with the agent alone; its owner invites the peers on Band.
-      for (const participantId of peers) await rest.addChatParticipant(room.id, { participantId });
+      // The adapter invites nobody: a session's room holds the agent alone until someone brings peers in on Band.
+      for (const peer of peers) rest.join(room.id, agent(peer));
       return { sessionId, room };
     },
     [Symbol.asyncDispose]: async () => {
@@ -71,6 +71,12 @@ async function startBridge(
       await platform.stop();
     },
   };
+}
+
+/** The message a prompt posts to its room; a prompt that ends first posted nothing, and fails the test at once. */
+function postedBy(room: BandRoom, prompt: Promise<unknown>, matches: (content: string) => boolean = () => true): Promise<Posted> {
+  const endedEarly = prompt.then((response) => { throw new Error(`The prompt ended before posting: ${JSON.stringify(response)}`); });
+  return Promise.race([room.nextMessage((posted) => matches(posted.content)), endedEarly]);
 }
 
 const failure = (request: Promise<unknown>) => request.then(() => { throw new Error("Expected the request to fail"); }, (error: unknown) => error);
@@ -94,7 +100,7 @@ describe("an editor connected to Band over ACP", () => {
   it("is answered in the server's protocol version when it asks for one the server does not speak", async () => {
     await using bridge = await startBridge();
 
-    const offered = await bridge.editor.connection.initialize({ protocolVersion: 99, clientCapabilities: {} });
+    const offered = await bridge.editor.connection.initialize({ protocolVersion: PROTOCOL_VERSION + 98, clientCapabilities: {} });
 
     expect(offered.protocolVersion).toBe(PROTOCOL_VERSION);
   });
@@ -131,11 +137,12 @@ describe("an editor connected to Band over ACP", () => {
       await using bridge = await startBridge();
       const identityCheck = bridge.platform.rest.agentMeHolds.hold(() => true);
 
-      const refused = await failure(bridge.editor.connection.authenticate({ methodId: "oauth" }));
+      const refused = await Promise.race([
+        failure(bridge.editor.connection.authenticate({ methodId: "oauth" })),
+        identityCheck.sending.then(() => "asked Band"),
+      ]);
 
       expect(refused).toMatchObject({ code: AUTH_REQUIRED, message: expect.stringContaining("Unsupported auth method: oauth") });
-      expect(bridge.platform.rest.agentMeHolds.isHolding()).toBe(true);
-      identityCheck.release();
     });
   });
 
@@ -161,7 +168,7 @@ describe("an editor connected to Band over ACP", () => {
 
       const reopened = await bridge.editor.connection[reopen]({ sessionId, cwd: "/work/moved", mcpServers: [] });
       const prompt = bridge.editor.connection.prompt({ sessionId, prompt: [text("continue")] });
-      const told = await room.nextMessage(() => true);
+      const told = await postedBy(room, prompt);
       await room.say(CODEX, "continuing");
 
       expect(reopened.modes?.currentModeId).toBe("default");
@@ -213,7 +220,7 @@ describe("an editor connected to Band over ACP", () => {
 
       expect(await prompt).toMatchObject({
         code: INTERNAL_ERROR,
-        data: new AgentFailure("band", "Band room closed before prompt completed.").toExtensionData(),
+        data: new AgentFailure(ACP_LOCAL_FAILURE_PROVIDER, "Band room closed before prompt completed.").toExtensionData(),
       });
       expect((await bridge.editor.connection.listSessions({})).sessions).toEqual([{ sessionId: kept.sessionId, cwd: "/work/web" }]);
       expect(await failure(bridge.editor.connection.loadSession({ sessionId, cwd: "/work/api", mcpServers: [] }))).toMatchObject({ code: NOT_FOUND });
@@ -241,7 +248,7 @@ describe("an editor connected to Band over ACP", () => {
       await bridge.editor.connection.setSessionMode({ sessionId, modeId: "review" });
       const reopened = await bridge.editor.connection.loadSession({ sessionId, cwd: "/work/api", mcpServers: [] });
       const prompt = bridge.editor.connection.prompt({ sessionId, prompt: [text("look at this")] });
-      const asked = await room.nextMessage(() => true);
+      const asked = await postedBy(room, prompt);
       await room.say(REVIEWER, "looks fine");
 
       expect(reopened.modes).toEqual({ availableModes: modes, currentModeId: "review" });
@@ -255,7 +262,7 @@ describe("an editor connected to Band over ACP", () => {
 
       const shown = await bridge.editor.connection.loadSession({ sessionId, cwd: "/work/api", mcpServers: [] });
       const prompt = bridge.editor.connection.prompt({ sessionId, prompt: [text("build it")] });
-      const asked = await room.nextMessage(() => true);
+      const asked = await postedBy(room, prompt);
       await room.say(CODEX, "built");
 
       expect(shown.modes?.currentModeId).toBe("build");
@@ -272,8 +279,8 @@ describe("an editor connected to Band over ACP", () => {
 
       const reviewing = bridge.editor.connection.prompt({ sessionId: first.sessionId, prompt: [text("review it")] });
       const building = bridge.editor.connection.prompt({ sessionId: second.sessionId, prompt: [text("build it")] });
-      const review = await first.room.nextMessage(() => true);
-      const build = await second.room.nextMessage(() => true);
+      const review = await postedBy(first.room, reviewing);
+      const build = await postedBy(second.room, building);
       await first.room.say(REVIEWER, "reviewed");
       await second.room.say(CODEX, "built");
 
@@ -290,7 +297,7 @@ describe("an editor connected to Band over ACP", () => {
       const { sessionId, room } = await bridge.openSession("/work/api");
 
       const prompt = bridge.editor.connection.prompt({ sessionId, prompt: [text("fix the bug")] });
-      const asked = await room.nextMessage(() => true);
+      const asked = await postedBy(room, prompt);
       await room.say(CODEX, "fixed it");
 
       await expect(prompt).resolves.toEqual({ stopReason: "end_turn" });
@@ -316,7 +323,7 @@ describe("an editor connected to Band over ACP", () => {
           { type: "audio", data: "aGVsbG8=", mimeType: "audio/wav" },
         ],
       });
-      const asked = await room.nextMessage(() => true);
+      const asked = await postedBy(room, prompt);
       await room.say(CODEX, "reviewed");
 
       expect(asked.content.split("\n\n").slice(1).join("\n\n")).toBe([
@@ -337,7 +344,7 @@ describe("an editor connected to Band over ACP", () => {
       await using bridge = await startBridge();
       const { sessionId, room } = await bridge.openSession("/work/api");
       const first = bridge.editor.connection.prompt({ sessionId, prompt: [text("first")] });
-      await room.nextMessage(() => true);
+      await postedBy(room, first);
 
       const second = await failure(bridge.editor.connection.prompt({ sessionId, prompt: [text("second")] }));
       await room.say(CODEX, "done");
@@ -351,13 +358,13 @@ describe("an editor connected to Band over ACP", () => {
       await using bridge = await startBridge();
       const { sessionId, room } = await bridge.openSession("/work/api");
       const cancelled = bridge.editor.connection.prompt({ sessionId, prompt: [text("long job")] });
-      await room.nextMessage(() => true);
+      await postedBy(room, cancelled);
 
       await bridge.editor.connection.cancel({ sessionId });
 
       await expect(cancelled).resolves.toEqual({ stopReason: "cancelled" });
       const next = bridge.editor.connection.prompt({ sessionId, prompt: [text("short job")] });
-      await room.nextMessage((posted) => posted.content.includes("short job"));
+      await postedBy(room, next, (content) => content.includes("short job"));
       await room.say(CODEX, "done");
       await expect(next).resolves.toEqual({ stopReason: "end_turn" });
     });
@@ -368,9 +375,20 @@ describe("an editor connected to Band over ACP", () => {
 
       const refused = await failure(bridge.editor.connection.prompt({ sessionId: "missing", prompt: [text("hello?")] }));
 
-      expect(refused).toBeInstanceOf(RequestError);
+      // Unlike the other requests, which answer "not found" for a session nobody opened.
+      expect(refused).toMatchObject({ code: INTERNAL_ERROR, data: { details: "Unknown ACP session: missing" } });
       expect(bridge.platform.rest.posted.entries.filter((posted) => posted.messageType === "text")).toEqual([]);
       expect(bridge.platform.rest.refused.entries).toEqual([]);
+    });
+
+    it("fails a prompt in a session whose room nobody has joined yet, because Band takes no message that mentions no one", async () => {
+      await using bridge = await startBridge();
+      const { sessionId, room } = await bridge.openSession("/work/api", []);
+
+      const refused = await failure(bridge.editor.connection.prompt({ sessionId, prompt: [text("anyone?")] }));
+
+      expect(refused).toMatchObject({ code: INTERNAL_ERROR, data: { details: "At least one mention is required" } });
+      expect(room.messages).toEqual([]);
     });
 
     it("fails the prompt when Band refuses the message", async () => {
@@ -384,7 +402,7 @@ describe("an editor connected to Band over ACP", () => {
 
       expect(await prompt).toMatchObject({ code: INTERNAL_ERROR, data: { details: "Band is down" } });
       const retry = bridge.editor.connection.prompt({ sessionId, prompt: [text("try again")] });
-      await room.nextMessage((posted) => posted.content.includes("try again"));
+      await postedBy(room, retry, (content) => content.includes("try again"));
       await room.say(CODEX, "fixed it");
       await expect(retry).resolves.toEqual({ stopReason: "end_turn" });
     });
@@ -398,9 +416,12 @@ describe("an editor connected to Band over ACP", () => {
 
       await room.say(CODEX, "tests are green now");
       await bridge.editor.updates.until(() => bridge.editor.messages(sessionId).length === 1);
+      // The pipe is ordered: once the other session's own message is in, a stray copy of the first would be too.
+      await other.room.say(CODEX, "web is deployed");
+      await bridge.editor.updates.until(() => bridge.editor.messages(other.sessionId).length > 0);
 
       expect(bridge.editor.messages(sessionId)).toEqual(["tests are green now"]);
-      expect(bridge.editor.messages(other.sessionId)).toEqual([]);
+      expect(bridge.editor.messages(other.sessionId)).toEqual(["web is deployed"]);
     });
   });
 
@@ -418,7 +439,7 @@ describe("an editor connected to Band over ACP", () => {
       await returning.connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
       await expect(returning.connection.loadSession({ sessionId, cwd: "/work/api", mcpServers: [] })).resolves.toMatchObject({ modes: { currentModeId: "default" } });
       const prompt = returning.connection.prompt({ sessionId, prompt: [text("back again")] });
-      await room.nextMessage((posted) => posted.content.includes("back again"));
+      await postedBy(room, prompt, (content) => content.includes("back again"));
       await room.say(CODEX, "welcome back");
 
       await expect(prompt).resolves.toEqual({ stopReason: "end_turn" });
@@ -437,7 +458,7 @@ describe("an editor connected to Band over ACP", () => {
       await using returning = await connectEditor(bridge.server);
       await returning.connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
       const prompt = returning.connection.prompt({ sessionId, prompt: [text("back again")] });
-      await room.nextMessage((posted) => posted.content.includes("back again"));
+      await postedBy(room, prompt, (content) => content.includes("back again"));
       await room.say(CODEX, "welcome back");
 
       await expect(prompt).resolves.toEqual({ stopReason: "end_turn" });
@@ -451,7 +472,7 @@ describe("Cursor's extensions over ACP", () => {
     await using bridge = await startBridge();
     const { connection } = bridge.editor;
 
-    await expect(connection.extMethod("cursor/ask_question", { options: [null, { optionId: "yes" }, { optionId: "no" }] }))
+    await expect(connection.extMethod("cursor/ask_question", { options: [null, { optionId: "yes", id: "first" }, { optionId: "no" }] }))
       .resolves.toEqual({ outcome: { type: "selected", optionId: "yes" } });
     await expect(connection.extMethod("cursor/ask_question", { options: [{ id: 7 }] }))
       .resolves.toEqual({ outcome: { type: "selected", optionId: "7" } });
