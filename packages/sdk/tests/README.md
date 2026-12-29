@@ -52,6 +52,8 @@ The common ones. If yours is not here, look through the folder above before writ
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
 | The frames a Claude CLI turn streams | `systemInit()`, `assistant()`, `result()` in `fakes/agents/claudeCliFrames.ts` |
 | A Claude CLI agent on a fake Band, and its turn's Band MCP server | `started()`, `callBand()` in `utils/claudeCliTurn.ts` |
+| The messages a Claude SDK query streams | `streamFrom()`, `assistantText()`, `success()` in `fakes/agents/claudeSdkStream.ts` |
+| A Claude SDK turn's Band MCP server, called as Claude Code would | `callBandTool()`, `startMessage()` in `utils/claudeSdkTurn.ts` |
 | A Codex app-server client that replays scripted events | `FakeCodexClient` in `fakes/agents/fakeCodexClient.ts` |
 | The events a Codex turn streams | `scriptedTurnEvents()` in `fakes/agents/codexTurnEvents.ts` |
 | A Letta client that replays scripted responses | `FakeLettaClient`, `assistantResponse()` in `fakes/agents/fakeLettaClient.ts` |
