@@ -75,6 +75,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | A temporary folder | `tmpRoot()` in `utils/tempWorkspace.ts` |
 | A spy logger | `makeLoggerSpy()` in `utils/loggerSpy.ts` |
 | Turn-journal files and faults | `utils/turnJournalSupport.ts` |
+| A journaling agent on a fake Band: start it, seed and read its room journal | `startProcess()`, `journalRecords()` in `utils/turnJournalRuntime.ts` |
 | Recorded provider traffic | `../fixtures/claudeCaptures.ts`, `../fixtures/providerTraces.ts` |
 
 `tests/baseline/` is the live baseline suite: scenarios against the real Band
