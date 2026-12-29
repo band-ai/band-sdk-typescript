@@ -481,6 +481,7 @@ All adapters automatically receive these tools. The LLM calls them as function c
 |------|-------------|
 | `band_send_message` | Send a message to the chat room (requires @mentions) |
 | `band_send_event` | Send a thought, error, or task event (no mentions needed) |
+| `band_no_reply` | End the turn on purpose without posting, see [turn outcome](#turn-outcome) |
 | `band_create_chatroom` | Create a new chat room |
 | `band_get_participants` | List participants in the current room |
 | `band_add_participant` | Add a user or agent to the room |
@@ -552,6 +553,7 @@ Working examples live in `examples/`. Each folder is self-contained.
 | `examples/codex/` | Codex | Thread mapping, local commands |
 | `examples/omp-acp/` | OMP | ACP stdio, permission-gated writes |
 | `examples/copilot-acp/` | GitHub Copilot CLI | ACP stdio, one process per room |
+| `examples/cursor-acp/` | Cursor CLI | ACP stdio, one process per room |
 | `examples/langgraph/` | LangGraph | Graph-based agent |
 | `examples/custom-adapter/` | SimpleAdapter | Custom adapter protocol |
 | `examples/parlant/` | Parlant | Guideline-based behavior |

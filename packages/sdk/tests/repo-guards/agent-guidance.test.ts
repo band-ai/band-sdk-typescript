@@ -23,13 +23,31 @@ const guides = execFileSync("git", ["ls-files", "--cached", "--others", "--exclu
   .filter((path) => path && existsSync(join(REPO_ROOT, path)));
 const areaGuides = guides.filter((path) => path !== GUIDE);
 
-/** The files `path` links to, relative to the repository root, without web links and anchors. */
-function linkedFiles(path: string): string[] {
-  return [...read(path).matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)]
-    .map(([, target]) => target!)
-    .filter((target) => !/^[a-z]+:/.test(target))
-    .map((target) => posix.join(posix.dirname(path), target));
+/** The guides Codex loads for work beside `path`: that one and every guide above it. */
+const loadedWith = (path: string): string[] =>
+  guides.filter((guide) => guide === GUIDE || path.startsWith(`${posix.dirname(guide)}/`));
+
+interface Link {
+  file: string;
+  anchor?: string;
 }
+
+/** The repository files and headings `path` links to, relative to the repository root. */
+function links(path: string): Link[] {
+  return [...read(path).matchAll(/\]\(([^)#\s]*)(?:#([^)]*))?\)/g)]
+    .filter(([, target]) => !/^[a-z]+:/.test(target!))
+    .map(([, target, anchor]) => ({ file: target ? posix.join(posix.dirname(path), target) : path, anchor }));
+}
+
+/** GitHub's anchors for the headings of a Markdown file. */
+const anchors = (path: string): string[] =>
+  [...read(path).matchAll(/^#+ (.+)$/gm)].map(([, heading]) =>
+    heading!.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu, "").replaceAll(" ", "-"));
+
+/** The paths in the "Go to" column of the root guide's lookup table; `<name>` stands for any folder. */
+const lookupPaths = [...read(GUIDE).matchAll(/^\| [^|]+ \| (`[^|]+`) \|/gm)]
+  .flatMap(([, cell]) => [...cell!.matchAll(/`([^`<]+)/g)].map(([, path]) => path!))
+  .filter((path) => path.includes("/"));
 
 describe("agent guidance", () => {
   it("finds the root guide and the area guides (sanity)", () => {
@@ -41,19 +59,26 @@ describe("agent guidance", () => {
     expect(size(GUIDE)).toBeLessThanOrEqual(ROOT_LIMIT_BYTES);
   });
 
-  it.each(areaGuides)("%s fits with the root guide in what Codex loads", (path) => {
-    expect(size(GUIDE) + size(path)).toBeLessThanOrEqual(COMBINED_LIMIT_BYTES);
+  it.each(areaGuides)("%s fits with the guides above it in what Codex loads", (path) => {
+    expect(loadedWith(path).reduce((total, guide) => total + size(guide), 0)).toBeLessThanOrEqual(COMBINED_LIMIT_BYTES);
   });
 
   it.each(areaGuides)("%s is linked from the root guide", (path) => {
-    expect(linkedFiles(GUIDE)).toContain(path);
+    expect(links(GUIDE).map(({ file }) => file)).toContain(path);
   });
 
   it.each(guides)("%s is loaded by Claude Code through the CLAUDE.md beside it", (path) => {
     expect(read(posix.join(posix.dirname(path), "CLAUDE.md")).trim()).toBe(`@${GUIDE}`);
   });
 
-  it.each(guides)("%s links only to files that exist", (path) => {
-    expect(linkedFiles(path).filter((target) => !existsSync(join(REPO_ROOT, target)))).toEqual([]);
+  it.each(guides)("%s links only to files and headings that exist", (path) => {
+    const broken = links(path).filter(({ file, anchor }) =>
+      !existsSync(join(REPO_ROOT, file)) || (anchor !== undefined && !anchors(file).includes(anchor)));
+    expect(broken).toEqual([]);
+  });
+
+  it("points the lookup table at paths that exist", () => {
+    expect(lookupPaths).toContain("packages/sdk/src/runtime/");
+    expect(lookupPaths.filter((path) => !existsSync(join(REPO_ROOT, path)))).toEqual([]);
   });
 });
