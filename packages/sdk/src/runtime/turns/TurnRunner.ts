@@ -72,14 +72,13 @@ export class TurnRunner {
 
   /** A room message, from someone else, that the adapter says answers what its held turn waits on. */
   public isControlEvent(event: PlatformEvent): boolean {
-    const adapter = this.adapter;
-    if (event.type !== "message_created" || !event.roomId || !adapter.isControlMessage) {
+    if (event.type !== "message_created" || !event.roomId || !this.adapter.isControlMessage) {
       return false;
     }
     const message = toPlatformMessage(event.roomId, event.payload);
     return !isSelfEcho(message.senderId, message.senderType, this.agentId)
       && !isSyntheticTurn(message)
-      && adapter.isControlMessage(message, event.roomId);
+      && this.adapter.isControlMessage(message, event.roomId);
   }
 
   public async run(
