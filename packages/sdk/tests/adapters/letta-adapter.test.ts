@@ -10,7 +10,7 @@ import type {
   LettaRequestOptions,
   LettaResponse,
   LettaMessageCreateParams,
-} from "../../src/adapters/letta/LettaAdapter";
+} from "../../src/adapters/letta/client";
 import { LettaHistoryConverter } from "../../src/adapters/letta/types";
 import { HistoryProvider } from "../../src/runtime/types";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";

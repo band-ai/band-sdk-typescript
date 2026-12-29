@@ -1,39 +1,20 @@
-import type { ModelReasoningEffort, WebSearchMode } from "@openai/codex-sdk";
 import type { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import { withNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
-import {
-  isStructuredToolFailure,
-  isToolExecutorError,
-  toLegacyToolExecutorErrorMessage,
-} from "../../contracts/protocols";
 import type { MentionInput } from "../../contracts/dtos";
 import type { Logger } from "../../core/logger";
-import type { WorkspaceForRoom } from "../shared/roomWorkspace";
 import { resolveLogger } from "../../core/logger";
 import { rethrowIfRecoverableTurnFailure } from "../../core/errors";
 import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
 import { renderSystemPrompt, withMemoryGuidance } from "../../runtime/prompts";
-import { SEND_MESSAGE_TOOL_NAME, SEND_EVENT_TOOL_NAME } from "../../contracts/toolSchemas";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { abandon } from "../shared/abandon";
 import { withTimeout } from "../shared/withTimeout";
-import { systemUpdateParts } from "../shared/conversationPrompt";
-import {
-  CustomToolExecutionError,
-  CustomToolValidationError,
-  type CustomToolDef,
-  buildCustomToolIndex,
-  customToolToOpenAISchema,
-  executeCustomTool,
-  findCustomToolInIndex,
-} from "../../runtime/tools/customTools";
-import { asErrorMessage, asNonEmptyString, asOptionalRecord, asRecord, asString, toWireString } from "../../core/coercion";
+import { type CustomToolDef, buildCustomToolIndex } from "../../runtime/tools/customTools";
+import { asErrorMessage, asNonEmptyString, asOptionalRecord, asString } from "../../core/coercion";
 import { FAILURE_CODE_TIMEOUT, ProviderTurnFailedError, agentFailure, reportTurnFailure, safeSendFailure } from "../../core/providerFailure";
 import { deliverNotice } from "../../core/deliveryFailedError";
-import { findLatestTaskMetadata } from "../../converters/shared";
-import { takeLast } from "../shared/history";
 import {
   CodexAppServerStdioClient,
   CodexJsonRpcError,
@@ -42,7 +23,6 @@ import {
 } from "./appServerClient";
 import {
   extractTurnError,
-  parseDynamicToolCallParams,
   parseModelListResponse,
   parseThreadItem,
   parseThreadResponse,
@@ -51,79 +31,24 @@ import {
   toRpcParams,
 } from "./appServerParsers";
 import type {
-  CodexApprovalPolicy,
-  CodexReasoningSummary,
-  CodexSandboxMode,
-  ThreadItem,
   TurnInterruptParams,
   TurnStartParams,
   TurnStartResponse,
   TurnStatus,
 } from "./appServerProtocol";
-import { extractThoughtText, extractToolItem, isThoughtLikeItem, isToolLikeItem, toolItemName } from "./threadItems";
-
-export type {
-  CodexApprovalPolicy,
-  CodexReasoningSummary,
-  CodexSandboxMode,
-} from "./appServerProtocol";
-
-export const CODEX_WEB_SEARCH_MODES = ["disabled", "cached", "live"] as const satisfies readonly WebSearchMode[];
-export type CodexWebSearchMode = (typeof CODEX_WEB_SEARCH_MODES)[number];
-export const CODEX_REASONING_SUMMARIES = ["auto", "concise", "detailed", "none"] as const satisfies readonly CodexReasoningSummary[];
-export const CODEX_REASONING_EFFORTS = ["low", "medium", "high", "xhigh"] as const satisfies readonly Exclude<ModelReasoningEffort, "minimal">[];
-export type CodexReasoningEffort = (typeof CODEX_REASONING_EFFORTS)[number];
-
-export interface CodexAdapterConfig {
-  model?: string;
-  /** Root for each room's workspace, `<cwd>/.band-workspaces/<roomId>`. Defaults to `process.cwd()`. */
-  cwd?: string;
-  /** Replaces the per-room workspace layout; must return an absolute path. Cannot be combined with `cwd`. */
-  workspaceForRoom?: WorkspaceForRoom;
-  approvalPolicy?: CodexApprovalPolicy;
-  sandboxMode?: CodexSandboxMode;
-  reasoningEffort?: CodexReasoningEffort;
-  reasoningSummary?: CodexReasoningSummary;
-  networkAccessEnabled?: boolean;
-  webSearchMode?: CodexWebSearchMode;
-  skipGitRepoCheck?: boolean;
-  enableExecutionReporting?: boolean;
-  emitThoughtEvents?: boolean;
-  maxHistoryMessages?: number;
-  enableLocalCommands?: boolean;
-  includeBaseInstructions?: boolean;
-  debug?: boolean;
-  customSection?: string;
-  /**
-   * Full system prompt override.
-   * When set, this bypasses the default Band prompt template + customSection.
-   */
-  systemPrompt?: string;
-  experimentalApi?: boolean;
-  fallbackSendAgentText?: boolean;
-  clientName?: string;
-  clientTitle?: string;
-  clientVersion?: string;
-  turnTimeoutMs?: number;
-  codexCommand?: readonly string[];
-  codexEnv?: Record<string, string>;
-}
-
-/** Called once per room; must return a client dedicated to that room, running in `cwd`. */
-export type CodexFactory = (context: { roomId: string; cwd: string }) => Promise<CodexClientLike>;
-
-export interface CodexAdapterOptions {
-  config?: CodexAdapterConfig;
-  customTools?: CustomToolDef[];
-  includeMemoryTools?: boolean;
-  factory?: CodexFactory;
-  logger?: Logger;
-}
-
-const SILENT_REPORTING_TOOLS = new Set([
-  SEND_MESSAGE_TOOL_NAME,
-  SEND_EVENT_TOOL_NAME,
-]);
+import { extractLocalCommand } from "./localCommands";
+import {
+  CODEX_REASONING_EFFORTS,
+  type CodexAdapterConfig,
+  type CodexAdapterOptions,
+  type CodexFactory,
+  type CodexReasoningEffort,
+} from "./options";
+import { emitItemCompletedEvents, safeSendEvent } from "./roomEvents";
+import { handleServerRequest } from "./serverRequests";
+import { dynamicToolSpecs, extractThreadIdFromHistory, threadResumeParams, threadStartParams, type OfferedTool } from "./thread";
+import { isToolLikeItem, toolItemName } from "./threadItems";
+import { buildTurnInput, historyBefore } from "./turnInput";
 
 const ROOM_STOPPED_ERROR = "Codex room engine is stopped";
 
@@ -244,12 +169,13 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
       threadId,
     });
 
-    const input = this.buildTurnInput({
+    const input = buildTurnInput({
       message,
       participantsMessage,
       contactsMessage,
-      history,
-      roomId: context.roomId,
+      earlierHistory: this.needsHistoryInjection.has(context.roomId)
+        ? historyBefore(message, history, this.bootstrapHistory.get(context.roomId) ?? [])
+        : null,
       maxHistoryMessages: config.maxHistoryMessages ?? 50,
     });
 
@@ -262,7 +188,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
       effort: config.reasoningEffort ?? null,
       summary: config.reasoningSummary ?? null,
     };
-    const toolNames = this.buildDynamicTools(tools).map((tool) => tool.name);
+    const toolNames = this.dynamicTools(tools).map((tool) => tool.name);
 
     this.debug("codex_adapter.turn.start", {
       roomId: context.roomId,
@@ -464,7 +390,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
 
       if (event.kind === "request") {
         try {
-          await this.handleServerRequest({
+          await handleServerRequest({
             client,
             tools,
             roomId,
@@ -472,6 +398,8 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
             turnId,
             event,
             enableExecutionReporting: config.enableExecutionReporting ?? false,
+            customToolIndex: this.customToolIndex,
+            logger: this.logger,
           });
         } catch (error) {
           rethrowIfRecoverableTurnFailure(error);
@@ -543,7 +471,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
           continue;
         }
 
-        await this.emitItemCompletedEvents(tools, item, {
+        await emitItemCompletedEvents(tools, this.logger, item, {
           roomId,
           threadId,
           turnId,
@@ -774,7 +702,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
         try {
           const resumed = parseThreadResponse(await client.request<unknown>(
             "thread/resume",
-            toRpcParams(this.buildThreadResumeParams(resumeThreadId, config)),
+            toRpcParams(threadResumeParams(resumeThreadId, config, this.systemPrompt)),
           ));
           if (!resumed) {
             throw new Error("Codex returned an invalid thread/resume payload");
@@ -800,7 +728,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
 
       const started = parseThreadResponse(await client.request<unknown>(
         "thread/start",
-        toRpcParams(this.buildThreadStartParams(tools, config)),
+        toRpcParams(threadStartParams(config, this.systemPrompt, this.dynamicTools(tools))),
       ));
       if (!started) {
         throw new Error("Codex returned an invalid thread/start payload");
@@ -823,170 +751,14 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     }
   }
 
+  private dynamicTools(tools: TurnTools): OfferedTool[] {
+    return dynamicToolSpecs(tools, this.customTools, this.includeMemoryTools);
+  }
+
   private assertCurrentClient(client: CodexClientLike): void {
     if (this.client !== client) {
       throw new Error("Codex client was replaced during thread initialization.");
     }
-  }
-
-  private buildThreadStartParams(
-    tools: TurnTools,
-    config: CodexAdapterConfig,
-  ) {
-    return {
-      model: config.model ?? null,
-      cwd: config.cwd ?? null,
-      approvalPolicy: config.approvalPolicy ?? null,
-      sandbox: config.sandboxMode ?? null,
-      config: this.buildThreadConfigOverrides(config),
-      developerInstructions: this.systemPrompt,
-      dynamicTools: this.buildDynamicTools(tools),
-      experimentalRawEvents: false,
-      persistExtendedHistory: true,
-    };
-  }
-
-  private buildThreadResumeParams(
-    threadId: string,
-    config: CodexAdapterConfig,
-  ) {
-    return {
-      threadId,
-      model: config.model ?? null,
-      cwd: config.cwd ?? null,
-      approvalPolicy: config.approvalPolicy ?? null,
-      sandbox: config.sandboxMode ?? null,
-      config: this.buildThreadConfigOverrides(config),
-      developerInstructions: this.systemPrompt,
-      persistExtendedHistory: true,
-    };
-  }
-
-  private buildThreadConfigOverrides(config: CodexAdapterConfig): Record<string, unknown> | null {
-    const overrides: Record<string, unknown> = {};
-
-    if (config.skipGitRepoCheck !== undefined) {
-      overrides.skip_git_repo_check = config.skipGitRepoCheck;
-    }
-
-    if (config.webSearchMode) {
-      overrides.web_search = config.webSearchMode;
-    }
-
-    if (config.networkAccessEnabled !== undefined && config.sandboxMode === "workspace-write") {
-      overrides.sandbox_workspace_write = {
-        network_access: config.networkAccessEnabled,
-      };
-    }
-
-    return Object.keys(overrides).length > 0 ? overrides : null;
-  }
-
-  private buildDynamicTools(tools: TurnTools): Array<{ name: string; description: string; inputSchema: unknown }> {
-    const specs: Array<{ name: string; description: string; inputSchema: unknown }> = [];
-    const seen = new Set<string>();
-    const schemas = [
-      ...tools.getOpenAIToolSchemas({ includeMemory: this.includeMemoryTools }),
-      ...this.customTools.map((tool) => customToolToOpenAISchema(tool)),
-    ];
-
-    for (const schema of schemas) {
-      const record = asRecord(schema);
-      const functionSchema = asRecord(record.function);
-      const name = asNonEmptyString(functionSchema.name);
-      if (!name || seen.has(name)) {
-        continue;
-      }
-
-      specs.push({
-        name,
-        description: asNonEmptyString(functionSchema.description) ?? "",
-        inputSchema: functionSchema.parameters ?? {
-          type: "object",
-          properties: {},
-        },
-      });
-      seen.add(name);
-    }
-
-    return specs;
-  }
-
-  private buildTurnInput(input: {
-    message: PlatformMessage;
-    participantsMessage: string | null;
-    contactsMessage: string | null;
-    history: HistoryProvider;
-    roomId: string;
-    maxHistoryMessages: number;
-  }): Array<{ type: "text"; text: string }> {
-    const items: Array<{ type: "text"; text: string }> = [];
-
-    if (this.needsHistoryInjection.has(input.roomId)) {
-      const context = this.formatHistoryContext(
-        this.historyBefore(input.message, input.history, input.roomId),
-        input.maxHistoryMessages,
-      );
-      if (context) {
-        items.push({ type: "text", text: context });
-      }
-    }
-
-    for (const part of systemUpdateParts(input.participantsMessage, input.contactsMessage)) {
-      items.push({ type: "text", text: part });
-    }
-
-    items.push({
-      type: "text",
-      text: `[${input.message.senderName ?? input.message.senderType}]: ${input.message.content}`,
-    });
-
-    return items;
-  }
-
-  // After bootstrap, the runtime's history holds only what the room has said
-  // since, the current message included.
-  private historyBefore(message: PlatformMessage, history: HistoryProvider, roomId: string): HistoryProvider["raw"] {
-    const liveIds = new Set(history.raw.map((entry) => entry.id).filter(Boolean));
-    const earlier = (this.bootstrapHistory.get(roomId) ?? []).filter((entry) => !liveIds.has(entry.id));
-    // The set drops entries without an id that a bootstrap turn holds in both lists.
-    return [...new Set([...earlier, ...history.raw])]
-      .filter((entry) => !entry.id || entry.id !== message.id)
-      .sort((a, b) => Date.parse(String(a.created_at)) - Date.parse(String(b.created_at)) || 0);
-  }
-
-  private formatHistoryContext(
-    raw: Array<Record<string, unknown>>,
-    maxHistoryMessages: number,
-  ): string | null {
-    const lines: string[] = [];
-    for (const entry of raw) {
-      const messageType = String(entry.message_type ?? "");
-      if (!["text", "message"].includes(messageType)) {
-        continue;
-      }
-
-      const content = asNonEmptyString(entry.content);
-      if (!content) {
-        continue;
-      }
-
-      const sender = asNonEmptyString(entry.sender_name)
-        ?? asNonEmptyString(entry.sender_type)
-        ?? "Unknown";
-      lines.push(`[${sender}]: ${content}`);
-    }
-
-    if (lines.length === 0) {
-      return null;
-    }
-
-    const truncated = takeLast(lines, maxHistoryMessages);
-    return [
-      "[Conversation History]",
-      "The following is the conversation history from a previous session. Use it to maintain continuity.",
-      ...truncated,
-    ].join("\n");
   }
 
   private async sendThreadMappingEvent(
@@ -995,8 +767,9 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     threadId: string,
     status: "mapped" | "resumed",
   ): Promise<void> {
-    await this.safeSendEvent(
+    await safeSendEvent(
       tools,
+      this.logger,
       `Codex thread status: ${status}`,
       "task",
       {
@@ -1006,173 +779,6 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
         codex_status: status,
       },
     );
-  }
-
-  private async handleServerRequest(input: {
-    client: CodexClientLike;
-    tools: TurnTools;
-    roomId: string;
-    threadId: string;
-    turnId: string;
-    event: CodexRpcEvent & { kind: "request" };
-    enableExecutionReporting: boolean;
-  }): Promise<void> {
-    const { client, tools, event } = input;
-    const requestParams = asOptionalRecord(event.params);
-    if (requestParams?.threadId !== input.threadId || requestParams?.turnId !== input.turnId) {
-      // Best-effort: a failed refuse must not take down the active turn via the
-      // runEventLoop request catch (reportTurnFailure) — the stale call is already skipped.
-      try {
-        await client.respondError(event.id, -32602, "Server request does not belong to the active turn");
-      } catch (error) {
-        this.logger.warn("codex_adapter.stale_server_request_reply_failed", {
-          roomId: input.roomId,
-          threadId: input.threadId,
-          turnId: input.turnId,
-          requestThreadId: requestParams?.threadId,
-          requestTurnId: requestParams?.turnId,
-          requestId: event.id,
-          error,
-        });
-      }
-      return;
-    }
-
-    if (event.method === "item/tool/call") {
-      const params = parseDynamicToolCallParams(event.params);
-      if (!params) {
-        await client.respondError(event.id, -32602, "Invalid params for item/tool/call");
-        return;
-      }
-      const toolName = params.tool;
-      const callId = params.callId;
-      const arguments_ = params.arguments;
-      const shouldReport = input.enableExecutionReporting && !SILENT_REPORTING_TOOLS.has(toolName);
-
-      if (shouldReport) {
-        await this.safeSendEvent(tools, JSON.stringify({
-          name: toolName,
-          args: arguments_,
-          tool_call_id: callId,
-        }), "tool_call");
-      }
-
-      try {
-        const customTool = findCustomToolInIndex(this.customToolIndex, toolName);
-        let output: unknown;
-        if (customTool) {
-          try {
-            output = await executeCustomTool(customTool, arguments_, tools.turn, tools);
-          } catch (error) {
-            output = normalizeCustomToolError(toolName, error);
-          }
-        } else {
-          output = await tools.executeToolCall(toolName, arguments_);
-        }
-
-        const isError = isCodexToolOutputError(output);
-        const responseText = renderCodexToolOutput(output);
-
-        await client.respond(event.id, {
-          contentItems: [
-            {
-              type: "inputText",
-              text: responseText,
-            },
-          ],
-          success: !isError,
-        });
-
-        if (shouldReport) {
-          await this.safeSendEvent(tools, JSON.stringify({
-            name: toolName,
-            output,
-            tool_call_id: callId,
-          }), "tool_result");
-        }
-
-        return;
-      } catch (error) {
-        const output = {
-          ok: false,
-          errorType: "ToolExecutionUnhandledError",
-          message: asErrorMessage(error),
-          toolName,
-        };
-        const errorText = renderCodexToolOutput(output);
-        await client.respond(event.id, {
-          contentItems: [
-            {
-              type: "inputText",
-              text: errorText,
-            },
-          ],
-          success: false,
-        });
-
-        if (shouldReport) {
-          await this.safeSendEvent(tools, JSON.stringify({
-            name: toolName,
-            output,
-            tool_call_id: callId,
-          }), "tool_result");
-        }
-
-        return;
-      }
-    }
-
-    if (event.method === "item/commandExecution/requestApproval") {
-      await client.respond(event.id, { decision: "decline" });
-      return;
-    }
-
-    if (event.method === "item/fileChange/requestApproval") {
-      await client.respond(event.id, { decision: "decline" });
-      return;
-    }
-
-    await client.respondError(event.id, -32601, `Unhandled server request: ${event.method}`);
-  }
-
-  private async emitItemCompletedEvents(
-    tools: TurnTools,
-    item: ThreadItem,
-    options: {
-      roomId: string;
-      threadId: string;
-      turnId: string;
-      enableExecutionReporting: boolean;
-      emitThoughtEvents: boolean;
-    },
-  ): Promise<void> {
-    const metadata = {
-      codex_room_id: options.roomId,
-      codex_thread_id: options.threadId,
-      codex_turn_id: options.turnId,
-    };
-
-    if (options.enableExecutionReporting && isToolLikeItem(item)) {
-      const [name, args, output] = extractToolItem(item);
-      await this.safeSendEvent(tools, JSON.stringify({
-        name,
-        args,
-        tool_call_id: item.id ?? null,
-      }), "tool_call", metadata);
-      await this.safeSendEvent(tools, JSON.stringify({
-        name,
-        output,
-        tool_call_id: item.id ?? null,
-      }), "tool_result", metadata);
-      return;
-    }
-
-    if (options.emitThoughtEvents && isThoughtLikeItem(item)) {
-      const thoughtText = extractThoughtText(item);
-      if (thoughtText) {
-        await this.safeSendEvent(tools, thoughtText, "thought", metadata);
-      }
-    }
   }
 
   private async emitTurnOutcome(input: {
@@ -1402,72 +1008,6 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     );
   }
 
-  private async safeSendEvent(
-    tools: TurnTools,
-    content: string,
-    messageType: string,
-    metadata?: Record<string, unknown>,
-  ): Promise<void> {
-    try {
-      await tools.sendEvent(content, messageType, metadata);
-    } catch (error) {
-      this.logger.warn("codex_adapter.event_emit_failed", {
-        messageType,
-        content,
-        metadata,
-        error,
-      });
-    }
-  }
-
-}
-
-function extractLocalCommand(
-  content: string,
-): { command: string; args: string } | null {
-  const tokens = content.trim().split(/\s+/).filter((token) => token.length > 0);
-  if (tokens.length === 0) {
-    return null;
-  }
-
-  const commands = new Set([
-    "help",
-    "status",
-    "model",
-    "models",
-    "reasoning",
-  ]);
-
-  const searchLimit = Math.min(tokens.length, 5);
-  for (let index = 0; index < searchLimit; index += 1) {
-    const token = tokens[index];
-    if (!token?.startsWith("/") || token.length === 1) {
-      continue;
-    }
-
-    const command = token.slice(1).toLowerCase();
-    if (!commands.has(command)) {
-      continue;
-    }
-
-    return {
-      command,
-      args: tokens.slice(index + 1).join(" ").trim(),
-    };
-  }
-
-  return null;
-}
-
-function extractThreadIdFromHistory(
-  raw: Array<Record<string, unknown>>,
-): string | null {
-  const metadata = findLatestTaskMetadata(
-    raw,
-    (entry) => typeof entry.codex_thread_id === "string" && entry.codex_thread_id.length > 0,
-  );
-  const threadId = metadata?.codex_thread_id;
-  return typeof threadId === "string" && threadId.length > 0 ? threadId : null;
 }
 
 function loadCodexFactory(
@@ -1488,44 +1028,3 @@ function loadCodexFactory(
   };
 }
 
-function isCodexToolOutputError(value: unknown): boolean {
-  return isToolExecutorError(value) || isStructuredToolFailure(value);
-}
-
-function renderCodexToolOutput(value: unknown): string {
-  if (isToolExecutorError(value)) {
-    return toLegacyToolExecutorErrorMessage(value) ?? value.message;
-  }
-
-  if (isStructuredToolFailure(value)) {
-    return `Error: ${value.message}`;
-  }
-
-  return toWireString(value);
-}
-
-function normalizeCustomToolError(
-  toolName: string,
-  error: unknown,
-): {
-  ok: false;
-  errorType: string;
-  message: string;
-  toolName: string;
-} {
-  if (error instanceof CustomToolValidationError || error instanceof CustomToolExecutionError) {
-    return {
-      ok: false,
-      errorType: error.name,
-      message: error.message,
-      toolName: error.toolName,
-    };
-  }
-
-  return {
-    ok: false,
-    errorType: "CustomToolUnknownError",
-    message: asErrorMessage(error),
-    toolName,
-  };
-}

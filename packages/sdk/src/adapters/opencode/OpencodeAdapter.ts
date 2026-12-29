@@ -1,5 +1,4 @@
-import { suppressToolActivity, trackNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
-import { opencodeMessageId } from "./messageId";
+import { suppressToolActivity } from "../../runtime/turns/workingState";
 import { AgentFailure, isAuthorizedSender } from "@band-ai/band-sdk-core";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import type { MentionInput } from "../../contracts/dtos";
@@ -7,24 +6,19 @@ import type { Logger } from "../../core/logger";
 import { resolveLogger } from "../../core/logger";
 import { rethrowIfRecoverableTurnFailure, type RecoverableTurnError } from "../../core/errors";
 import { Deadline } from "../../core/deadline";
-import { delayUntilStopped } from "../../core/signals";
-import { createDeferred } from "../../core/deferred";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
-import type { CustomToolDef } from "../../runtime/tools/customTools";
 import { buildCustomMcpRegistrations } from "../../mcp/customTools";
 import {
   createBandMcpBackend,
   type BandMcpBackend,
 } from "../../mcp/backends";
 import type { McpToolRegistration } from "../../mcp/registrations";
-import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
 import { abandon } from "../shared/abandon";
 import { senderAllowlist, type DecisionEntry, type DecisionRegistry, type Registration } from "../shared/decisions";
 import { replyToSender } from "../shared/replyToSender";
-import { roomContextLines } from "../shared/roomContext";
 import { runUntilReleased } from "../shared/runUntilReleased";
-import { asErrorMessage, asNestedMessage, asOptionalRecord, asString, toDisplayText, truncate } from "../../core/coercion";
+import { asErrorMessage, asOptionalRecord, asString, toDisplayText } from "../../core/coercion";
 import { DeliveryFailedError } from "../../core/deliveryFailedError";
 import { relayReply, type TurnTools } from "../../core/turn";
 import {
@@ -44,7 +38,10 @@ import {
   ManagedOpencodeClient,
   type OpencodeClientLike,
 } from "./client";
+import { closeConnection, openConnection, type Connection } from "./connection";
 import { OPENCODE_DECISION_MESSAGES, formatQuestionPrompt } from "./messages";
+import { withDefaults, type OpencodeAdapterConfig, type OpencodeAdapterOptions } from "./options";
+import { OPENCODE_SYSTEM_NOTE, buildModelPayload, buildPromptParts, buildTurnSystem } from "./prompt";
 import {
   ASK_KIND,
   declinedAnswers,
@@ -61,54 +58,8 @@ import {
   type DecisionAction,
   type DecisionKind,
 } from "./replies";
-
-/** How long a dropped event stream waits before reconnecting, doubling per failure up to the cap. */
-const EVENT_STREAM_RETRY_MS = { initial: 1_000, max: 30_000 } as const;
-
-const OPENCODE_SYSTEM_NOTE = [
-  "Responses are relayed back into the Band room by the adapter.",
-  "Use the band_ prefixed tools (for example band_send_message) for Band platform actions when available.",
-  "When you need approval or clarification, ask clearly and wait for the user's next room message.",
-].join("\n");
-
-export type OpencodeApprovalMode = "manual" | "auto_accept" | "auto_decline";
-export type OpencodeQuestionMode = "manual" | "auto_reject";
-
-export interface OpencodeAdapterConfig {
-  baseUrl?: string;
-  directory?: string;
-  workspace?: string;
-  providerId?: string;
-  modelId?: string;
-  agent?: string;
-  variant?: string;
-  customSection?: string;
-  includeBaseInstructions?: boolean;
-  enableTaskEvents?: boolean;
-  enableExecutionReporting?: boolean;
-  enableMemoryTools?: boolean;
-  fallbackSendAgentText?: boolean;
-  turnTimeoutMs?: number;
-  /**
-   * "manual" relays each OpenCode permission ask to the room. Replies are
-   * `approve <id>`, `always <id>`, or `reject <id>`, optionally after
-   * @mentions. The id may be left out while exactly one approval is pending.
-   */
-  approvalMode?: OpencodeApprovalMode;
-  approvalWaitTimeoutMs?: number;
-  approvalTimeoutReply?: OpencodeApprovalReply;
-  /**
-   * "manual" relays each OpenCode question to the room. Free text answers the
-   * oldest pending question, one line per question; `reject [id]` rejects it.
-   */
-  questionMode?: OpencodeQuestionMode;
-  questionWaitTimeoutMs?: number;
-  sessionTitlePrefix?: string;
-  mcpServerName?: string;
-}
-
-// "completed" came from OpenCode; "cancelled" exits quietly and skips the timeout abort.
-type TurnEndOutcome = "completed" | "cancelled";
+import { OpencodeTurn } from "./turn";
+import { applyTurnEvent, extractSessionId } from "./turnEvents";
 
 // Sends the reply to the ask `entry` claimed.
 type ReplySender<T> = (entry: DecisionEntry<T>) => Promise<void>;
@@ -123,72 +74,6 @@ interface AskLifecycle<T> {
   prompt: string;
   // Rejects the ask server-side when its prompt could not be posted.
   rejectAsk: (client: OpencodeClientLike) => Promise<unknown>;
-}
-
-/** One turn's state. A turn is still current while `room.turn` is this object. */
-class OpencodeTurn {
-  /** The turn's native tool parts and the asks it waits on a human for, keyed by part and request id. */
-  public readonly native: NativeActivity;
-  public constructor(public readonly tools: TurnTools) {
-    this.native = trackNativeActivity(tools, new Set());
-  }
-  /** Prompt message id, so only OpenCode's reply messages parented to it are attributed to this turn. */
-  public readonly messageId = opencodeMessageId();
-  public readonly activityMessages = new Set<string>();
-
-  public readonly textParts = new Map<string, string>();
-  public readonly assistantMessageIds = new Set<string>();
-  public readonly assistantPartTypes = new Map<string, string>();
-  public readonly reportedToolCalls = new Set<string>();
-  public readonly reportedToolResults = new Set<string>();
-  public lastErrorMessage: string | null = null;
-  // What failed the session: only `session.error`, or an error with no text; one message's error only sets `lastErrorMessage`.
-  public sessionError: string | null = null;
-  // `watchTurnCompletion` rethrows it, even after the turn backgrounded.
-  public failure: RecoverableTurnError | null = null;
-  private readonly outcome = createDeferred<TurnEndOutcome>();
-  private readonly backgrounded = createDeferred<void>();
-
-  public get ended(): Promise<TurnEndOutcome> {
-    return this.outcome.promise;
-  }
-
-  /** Resolves once the turn waits on the room, so its request can return. */
-  public get released(): Promise<void> {
-    return this.backgrounded.promise;
-  }
-
-  /** Every way a turn ends comes here, so nothing it opened outlives it into a failure report. */
-  public end(outcome: TurnEndOutcome): void {
-    this.native.endAll();
-    this.outcome.resolve(outcome);
-  }
-
-  /** Releases the turn's request while it waits on the room; it is judged when it really ends. */
-  public background(): void {
-    this.backgrounded.resolve();
-  }
-
-  public fail(error: RecoverableTurnError): void {
-    this.failure = error;
-    this.end("cancelled");
-  }
-}
-
-/**
- * One OpenCode client and everything started with it, held from the moment
- * the start begins: turns share its `ready`, and shutdown tears down exactly
- * this set, even mid-start.
- */
-interface Connection {
-  readonly client: OpencodeClientLike;
-  /** Settles to null when the backend failed to start. */
-  readonly backend: Promise<BandMcpBackend | null>;
-  /** Resolves once Band's tools are registered, or failed to be. */
-  readonly ready: Promise<OpencodeClientLike>;
-  readonly events: Promise<void>;
-  /** Aborted when shutdown begins. */
-  readonly closing: AbortController;
 }
 
 interface RoomState {
@@ -208,48 +93,6 @@ interface RoomState {
   // next turn in this room must not resume it — `ensureSession` consumes
   // this to force a brand-new session instead of restoring the old one.
   forceFreshSession: boolean;
-}
-
-interface OpencodeAdapterOptions {
-  config?: OpencodeAdapterConfig;
-  customTools?: CustomToolDef[];
-  historyConverter?: OpencodeHistoryConverter;
-  clientFactory?: (config: Required<OpencodeAdapterConfig>) => OpencodeClientLike;
-  mcpBackendFactory?: typeof createBandMcpBackend;
-  logger?: Logger;
-  /**
-   * Sender ids allowed to resolve approvals and questions from the room.
-   * Omitted lets anyone resolve; an empty list lets nobody. Hints about how
-   * to reply go to anyone.
-   */
-  decisionAuthorizedSenders?: readonly string[];
-}
-
-function withDefaults(config?: OpencodeAdapterConfig): Required<OpencodeAdapterConfig> {
-  return {
-    baseUrl: "",
-    directory: "",
-    workspace: "",
-    providerId: "",
-    modelId: "",
-    agent: "",
-    variant: "",
-    customSection: "",
-    includeBaseInstructions: false,
-    enableTaskEvents: true,
-    enableExecutionReporting: false,
-    enableMemoryTools: false,
-    fallbackSendAgentText: true,
-    turnTimeoutMs: 300_000,
-    approvalMode: "manual",
-    approvalWaitTimeoutMs: 300_000,
-    approvalTimeoutReply: "reject",
-    questionMode: "manual",
-    questionWaitTimeoutMs: 300_000,
-    sessionTitlePrefix: "Band",
-    mcpServerName: MCP_SERVER_NAME,
-    ...config,
-  };
 }
 
 export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnTools> {
@@ -401,11 +244,11 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     try {
       await client.promptAsync(sessionId, {
         messageID: turn.messageId,
-        parts: this.buildPromptParts(message, participantsMessage, contactsMessage, {
+        parts: buildPromptParts(message, participantsMessage, contactsMessage, {
           replayMessages: needsHistoryReplay ? history.replayMessages : null,
         }),
-        system: this.buildTurnSystem(roomId, message),
-        model: this.buildModelPayload(),
+        system: buildTurnSystem(this.systemPrompt, roomId, message),
+        model: buildModelPayload(this.config),
         agent: this.config.agent || undefined,
         variant: this.config.variant || undefined,
       });
@@ -500,15 +343,11 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
   // Not async: a throwing clientFactory throws before anything is held, so the next turn retries.
   private connect(): Connection {
     const client = this.clientFactory(this.config);
-    const backend = this.startMcpBackend();
-    const closing = new AbortController();
-    return {
-      client,
-      backend,
-      ready: this.registerMcpBackend(client, backend).then(() => client),
-      events: this.runEventLoop(client, closing.signal),
-      closing,
-    };
+    return openConnection(client, this.startMcpBackend(), {
+      mcpServerName: this.config.mcpServerName,
+      onEvent: (event) => this.handleEvent(event),
+      logger: this.logger,
+    });
   }
 
   // Replies and rejects only run for a live room's asks, and a live room keeps the client up.
@@ -536,67 +375,11 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     });
   }
 
-  private async registerMcpBackend(client: OpencodeClientLike, backend: Promise<BandMcpBackend | null>): Promise<void> {
-    const started = await backend;
-    if (!started) {
-      return;
-    }
-    const { url } = started.server as { url?: string | null };
-    if (!url) {
-      this.logger.warn("OpenCode MCP backend has no URL.");
-      return;
-    }
-    try {
-      await client.registerMcpServer({
-        name: this.config.mcpServerName,
-        url,
-        headers: started.authToken ? { Authorization: `Bearer ${started.authToken}` } : undefined,
-      });
-    } catch (error) {
-      this.logger.warn("Failed to register OpenCode MCP backend", { error });
-    }
-  }
-
   private async shutdownClient(): Promise<void> {
     const connection = this.connection;
     this.connection = null;
-    if (!connection) {
-      return;
-    }
-    connection.closing.abort();
-    // The client closes first, so a backend still starting can't register through it; that backend is stopped once it listens.
-    try {
-      await this.closeClient(connection.client);
-    } finally {
-      await (await connection.backend)?.stop();
-    }
-    await connection.events;
-  }
-
-  private async closeClient(client: OpencodeClientLike): Promise<void> {
-    try {
-      await client.deregisterMcpServer(this.config.mcpServerName);
-    } catch {}
-    await client.close();
-  }
-
-  // Bound to one client: a closed client's stream ends without throwing, and must not move on to its successor.
-  private async runEventLoop(client: OpencodeClientLike, closing: AbortSignal): Promise<void> {
-    let retryDelayMs: number = EVENT_STREAM_RETRY_MS.initial;
-    while (!closing.aborted) {
-      try {
-        for await (const event of client.iterEvents()) {
-          retryDelayMs = EVENT_STREAM_RETRY_MS.initial;
-          await this.handleEvent(event);
-        }
-      } catch (error) {
-        if (closing.aborted) {
-          return;
-        }
-        this.logger.warn("OpenCode event stream failed", { error, retryDelayMs });
-        await delayUntilStopped(retryDelayMs, closing);
-        retryDelayMs = Math.min(retryDelayMs * 2, EVENT_STREAM_RETRY_MS.max);
-      }
+    if (connection) {
+      await closeConnection(connection);
     }
   }
 
@@ -634,151 +417,21 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
       return;
     }
 
-    if (eventType === "message.updated") {
-      const info = asOptionalRecord(properties.info) ?? {};
-      const messageId = typeof info.id === "string" ? info.id : null;
-      if (info.role === "assistant" && messageId) {
-        turn.assistantMessageIds.add(messageId);
-        if (info.parentID === turn.messageId) turn.activityMessages.add(messageId);
-      }
-      const error = info.error;
-      if (info.role === "assistant" && error) {
-        turn.lastErrorMessage = this.formatOpenCodeError(error);
-      }
-      return;
-    }
-
-    if (eventType === "message.part.updated") {
-      const part = asOptionalRecord(properties.part);
-      if (part) {
-        await this.handlePartUpdate(roomState, turn, part);
-      }
-      return;
-    }
-
-    if (eventType === "message.part.delta") {
-      this.handlePartDelta(turn, properties);
-      return;
-    }
-
-    if (eventType === "session.error") {
-      turn.lastErrorMessage = this.formatOpenCodeError(properties.error);
-      turn.sessionError = turn.lastErrorMessage;
-      turn.end("completed");
-      return;
-    }
-
-    if (eventType === "session.idle") {
-      const hasText = [...turn.textParts.values()].some((value) => value.trim().length > 0);
-      if (turn.lastErrorMessage && !hasText) {
-        turn.sessionError = turn.lastErrorMessage;
-      }
-      turn.end("completed");
-    }
+    await applyTurnEvent(turn, eventType, properties, {
+      enabled: this.config.enableExecutionReporting,
+      room: roomState,
+      logger: this.logger,
+    });
   }
 
   private roomStateForEvent(eventType: string, properties: Record<string, unknown>): RoomState | null {
-    const sessionId = this.extractSessionId(eventType, properties);
+    const sessionId = extractSessionId(eventType, properties);
     if (!sessionId) {
       return null;
     }
 
     const roomId = this.roomBySession.get(sessionId);
     return roomId ? this.rooms.get(roomId) ?? null : null;
-  }
-
-  private extractSessionId(eventType: string, properties: Record<string, unknown>): string | null {
-    if (typeof properties.sessionID === "string" && properties.sessionID.length > 0) {
-      return properties.sessionID;
-    }
-
-    if (eventType === "message.updated") {
-      const info = asOptionalRecord(properties.info);
-      return typeof info?.sessionID === "string" ? info.sessionID : null;
-    }
-
-    if (eventType === "message.part.updated") {
-      const part = asOptionalRecord(properties.part);
-      return typeof part?.sessionID === "string" ? part.sessionID : null;
-    }
-
-    return null;
-  }
-
-  private async handlePartUpdate(roomState: RoomState, turn: OpencodeTurn, part: Record<string, unknown>): Promise<void> {
-    const partType = String(part.type ?? "");
-    const partId = typeof part.id === "string" ? part.id : null;
-    const messageId = typeof part.messageID === "string" ? part.messageID : null;
-    if (!partId) {
-      return;
-    }
-
-    if (partType === "text") {
-      if (messageId && turn.assistantMessageIds.has(messageId)) {
-        turn.assistantPartTypes.set(partId, "text");
-        turn.textParts.set(partId, String(part.text ?? ""));
-      }
-      return;
-    }
-
-    if (partType === "reasoning") {
-      if (messageId && turn.assistantMessageIds.has(messageId)) {
-        turn.assistantPartTypes.set(partId, "reasoning");
-      }
-      return;
-    }
-
-    if (partType !== "tool") {
-      return;
-    }
-
-    const state = asOptionalRecord(part.state) ?? {};
-    const toolName = typeof part.tool === "string" ? part.tool : "unknown";
-    const callId = typeof part.callID === "string" && part.callID.length > 0 ? part.callID : partId;
-    const status = String(state.status ?? "");
-    const isActive = status === "pending" || status === "running";
-    const isTerminal = status === "completed" || status === "error";
-
-    if (messageId && turn.activityMessages.has(messageId)) {
-      if (isActive) turn.native.tool(partId, toolName);
-      else if (isTerminal) turn.native.end(partId);
-    }
-    if (!this.config.enableExecutionReporting) return;
-
-    if (isActive && !turn.reportedToolCalls.has(callId)) {
-      turn.reportedToolCalls.add(callId);
-      await this.reportToolCall(roomState, toolName, state, callId);
-      return;
-    }
-
-    if (isTerminal) {
-      if (!turn.reportedToolCalls.has(callId)) {
-        turn.reportedToolCalls.add(callId);
-        await this.reportToolCall(roomState, toolName, state, callId);
-      }
-      if (!turn.reportedToolResults.has(callId)) {
-        turn.reportedToolResults.add(callId);
-        await this.reportToolResult(roomState, state, callId);
-      }
-    }
-  }
-
-  private handlePartDelta(turn: OpencodeTurn, properties: Record<string, unknown>): void {
-    if (properties.field !== "text") {
-      return;
-    }
-
-    const partId = typeof properties.partID === "string" ? properties.partID : null;
-    const messageId = typeof properties.messageID === "string" ? properties.messageID : null;
-    if (!partId || !messageId || !turn.assistantMessageIds.has(messageId)) {
-      return;
-    }
-    if (turn.assistantPartTypes.get(partId) !== "text") {
-      return;
-    }
-
-    const deltaText = String(properties.delta ?? "");
-    turn.textParts.set(partId, `${turn.textParts.get(partId) ?? ""}${deltaText}`);
   }
 
   private async handlePermissionAsked(roomState: RoomState, properties: Record<string, unknown>): Promise<void> {
@@ -1099,7 +752,7 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
       }
       if (turn.sessionError !== null) {
         // OpenCode's own session.error ends the turn the same way
-        // session.idle does (see the event handler), so this is only
+        // session.idle does (see applyTurnEvent), so this is only
         // reachable here, not via the timeout branch below — handle it as
         // its own terminal failure rather than falling into the success path.
         await this.handleSessionError(roomState, turn, turn.sessionError);
@@ -1116,6 +769,10 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     this.abortAndAbandonSession(roomState);
     const failure = agentFailure(this.provider, "OpenCode timed out before completing the turn.", FAILURE_CODE_TIMEOUT);
     await this.reportTerminalFailure(roomState, failure);
+  }
+
+  private buildSessionTitle(roomId: string): string {
+    return `${this.config.sessionTitlePrefix}: ${this.agentName || "Agent"} / ${roomId}`;
   }
 
   // Best-effort aborts the room's current session server-side (see `abandon`)
@@ -1232,94 +889,6 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     await relayReply(turn.tools, text, roomState.requesterMentions);
   }
 
-  private async reportToolCall(
-    roomState: RoomState,
-    toolName: string,
-    state: Record<string, unknown>,
-    callId: string,
-  ): Promise<void> {
-    try {
-      await roomState.tools.sendEvent(
-        JSON.stringify({
-          name: toolName,
-          args: asOptionalRecord(state.input) ?? {},
-          tool_call_id: callId,
-        }),
-        "tool_call",
-      );
-    } catch (error) {
-      this.logger.warn("Failed to report OpenCode tool call", { error, callId });
-    }
-  }
-
-  private async reportToolResult(
-    roomState: RoomState,
-    state: Record<string, unknown>,
-    callId: string,
-  ): Promise<void> {
-    const output = state.status === "error"
-      ? { error: state.error ?? "OpenCode tool failed" }
-      : state.output ?? "";
-    try {
-      await roomState.tools.sendEvent(
-        JSON.stringify({
-          output,
-          tool_call_id: callId,
-        }),
-        "tool_result",
-      );
-    } catch (error) {
-      this.logger.warn("Failed to report OpenCode tool result", { error, callId });
-    }
-  }
-
-  private buildSessionTitle(roomId: string): string {
-    return `${this.config.sessionTitlePrefix}: ${this.agentName || "Agent"} / ${roomId}`;
-  }
-
-  private buildModelPayload(): Record<string, string> | undefined {
-    if (!this.config.providerId || !this.config.modelId) {
-      return undefined;
-    }
-    return {
-      providerID: this.config.providerId,
-      modelID: this.config.modelId,
-    };
-  }
-
-  /** The static system prompt plus this turn's room context, without which the Band MCP tools cannot be called. */
-  private buildTurnSystem(roomId: string, message: PlatformMessage): string {
-    return [
-      this.systemPrompt,
-      "",
-      "## Room Context",
-      ...roomContextLines(roomId, message),
-      "",
-      "When a tool takes room_id, pass the Current room_id above.",
-    ].join("\n");
-  }
-
-  private buildPromptParts(
-    message: PlatformMessage,
-    participantsMessage: string | null,
-    contactsMessage: string | null,
-    options?: { replayMessages?: string[] | null },
-  ): Array<Record<string, unknown>> {
-    const lines: string[] = [];
-    if (options?.replayMessages && options.replayMessages.length > 0) {
-      lines.push("Previous OpenCode session state was missing. Recovered room history:");
-      lines.push(...options.replayMessages);
-    }
-    if (participantsMessage) {
-      lines.push(`[System]: ${participantsMessage}`);
-    }
-    if (contactsMessage) {
-      lines.push(`[System]: ${contactsMessage}`);
-    }
-    lines.push(`[${message.senderName ?? "Unknown"}]: ${message.content}`);
-    return [{ type: "text", text: lines.join("\n") }];
-  }
-
   private toAgentFailure(error: unknown): AgentFailure {
     if (error instanceof HttpStatusError) {
       // `error.body` is an untyped provider payload; toDisplayText already
@@ -1330,16 +899,6 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
       return agentFailure(this.provider, message, String(error.status), error.body);
     }
     return agentFailure(this.provider, `OpenCode failed while processing the message: ${asErrorMessage(error)}`);
-  }
-
-  private formatOpenCodeError(error: unknown): string {
-    const payload = asOptionalRecord(error);
-    if (!payload) {
-      return "OpenCode reported an unknown error.";
-    }
-    const name = typeof payload.name === "string" ? payload.name : "OpenCodeError";
-    const message = asNestedMessage(payload.data);
-    return message ? `${name}: ${truncate(message)}` : `${name}: OpenCode reported an error.`;
   }
 }
 
