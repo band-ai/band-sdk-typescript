@@ -64,7 +64,7 @@ Band pushes `agent.control` (`interrupt`, `stop`, `play`; one room or agent-wide
 
 ## Band tools
 
-- Schemas live in `../contracts/toolSchemas.ts` (`TOOL_MODELS`); `AgentTools` runs them. The [README](../../../../README.md#platform-tools) lists every tool. MCP exposes them with the `mcp__band__` prefix (`MCP_TOOL_PREFIX`).
+- Schemas live in `../contracts/toolSchemas.ts` (`TOOL_MODELS`); `AgentTools` runs them, and `tools/toolArguments.ts` checks the arguments a model sends. The [README](../../../../README.md#platform-tools) lists every tool. MCP exposes them with the `mcp__band__` prefix (`MCP_TOOL_PREFIX`).
 - The six board and task tools need the `tasks` capability (`BandLink` `capabilities.tasks`, pruned unless Band reports `ff_room_tasks`). MCP registrations include them only with `enableTaskTools`, which `ACPClientAdapter`, `ClaudeSDKAdapter`, `createBandMcpBackend` and `createBandSdkMcpServer` pass through; it defaults to off.
 - Room-scoped MCP registrations give every tool a required `room_id`. Passing `roomlessTools` registers the tools outside `ROOM_TOOL_NAMES` without it, running on that instance.
 
