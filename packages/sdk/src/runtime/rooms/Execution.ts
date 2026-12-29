@@ -784,7 +784,7 @@ export class Execution {
     try {
       await this.runTurn(event);
     } catch (error: unknown) {
-      // Scoped to the turn that raised it: `PlatformRuntime` has already
+      // Scoped to the turn that raised it: `TurnRunner` has already
       // marked the message failed, and the queue below is every *other*
       // message in this room. Tearing all of that down — and, through
       // onFailure, the whole runtime — is the right answer to a broken
