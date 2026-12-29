@@ -622,32 +622,17 @@ export class LettaAdapter extends SimpleAdapter<
 
 const SYSTEM_DELIMITER = "[System Update]:";
 
-const MENTION_OPEN = "@[[";
-const MENTION_CLOSE = "]]";
-
 /**
  * Strip platform UUID mention syntax (e.g. `@[[some-uuid]]`) so that
  * Letta / the underlying LLM sees clean text instead of raw IDs.
  *
- * One pass, not `/@\[\[[^\]]+\]\]/g`: on text with many `@[[` and no `]]`
- * that pattern rescans to the end from each one.
+ * The closing `]]` is optional in the pattern to keep it linear: an unclosed
+ * mention is matched and kept, not rescanned from each `@[[` inside it.
  */
 function stripUuidMentions(content: string): string {
-  let kept = "";
-  let from = 0;
-  for (;;) {
-    const open = content.indexOf(MENTION_OPEN, from);
-    const idStart = open + MENTION_OPEN.length;
-    const close = open === -1 ? -1 : content.indexOf("]", idStart);
-    if (close === -1) {
-      return (kept + content.slice(from)).trim();
-    }
-    const isMention = close > idStart && content.startsWith(MENTION_CLOSE, close);
-    // A token that is not a mention is kept through its `]`: no mention can start inside it.
-    const end = close + (isMention ? MENTION_CLOSE.length : 1);
-    kept += content.slice(from, isMention ? open : end);
-    from = end;
-  }
+  return content
+    .replace(/@\[\[[^\]]+(\]\])?/g, (match, close?: string) => (close ? "" : match))
+    .trim();
 }
 
 /**
