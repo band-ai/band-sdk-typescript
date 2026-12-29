@@ -18,3 +18,12 @@ export function dedupeHandles(handles: Iterable<string>): string[] {
 
   return deduped;
 }
+
+export function normalizeOptionalHandle(handle: string | null | undefined): string | null {
+  if (!handle) {
+    return null;
+  }
+
+  const normalized = stripHandlePrefix(handle);
+  return normalized.length > 0 ? normalized : null;
+}
