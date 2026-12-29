@@ -7,7 +7,7 @@ import type {
   ToolResult,
 } from "../tool-calling";
 import { UnsupportedFeatureError } from "../../core/errors";
-import { asOptionalRecord, toDisplayText, toWireString } from "../shared/coercion";
+import { asOptionalRecord, toDisplayText, toWireString } from "../../core/coercion";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import {
   normalizeConversationRole,

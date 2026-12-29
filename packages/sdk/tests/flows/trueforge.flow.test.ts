@@ -10,11 +10,12 @@ import { TrueForgeAdapter, type TrueForgeAdapterOptions } from "../../src/adapte
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { createDeferred } from "../../src/core/deferred";
 import { ValidationError } from "../../src/core/errors";
-import { freePort } from "../support/loopback";
-import { expectMcpServerStopped, MISSING_REPLY, type ReportedFailure } from "../testUtils";
-import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
-import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "./support/bandPlatform";
-import { FakeSession, FakeTrueForgeServer, FakeTurn, type AgentScript } from "./support/fakeTrueForgeServer";
+import { freePort } from "../support/utils/loopback";
+import { MISSING_REPLY, type ReportedFailure } from "../support/utils/failures";
+import { expectMcpServerStopped } from "../support/utils/mcpServerStopped";
+import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../support/contracts/turnOutcomeContract";
+import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
+import { FakeSession, FakeTrueForgeServer, FakeTurn, type AgentScript } from "../support/fakes/agents/fakeTrueForgeServer";
 
 const OWNER = "owner";
 const PEOPLE = [OWNER, "guest"].map(person);

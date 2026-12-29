@@ -1,6 +1,5 @@
 import type { HistoryConverter } from "../contracts/protocols";
-import { findLatestTaskMetadata } from "../adapters/shared/history";
-import { asOptionalString } from "./shared";
+import { asOptionalString, findLatestTaskMetadata } from "./shared";
 
 export interface ClaudeSDKSessionState {
   text: string;

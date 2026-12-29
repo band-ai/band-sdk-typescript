@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { GenericAdapter } from "../../../../src/index";
-import { RecordLog } from "../../../testUtils";
+import { RecordLog } from "../../../support/utils/recordLog";
 import type { PlatformEvent } from "../../../../src/platform/events";
 import type { ContactEventStrategy } from "../../../../src/runtime/types";
 import { Agents } from "../../toolkit/agents";

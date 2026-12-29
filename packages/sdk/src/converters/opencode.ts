@@ -1,5 +1,4 @@
-import { findLatestTaskMetadata } from "../adapters/shared/history";
-import { asOptionalString, parseDate, resolveReplayLineContent } from "./shared";
+import { asOptionalString, findLatestTaskMetadata, parseDate, resolveReplayLineContent } from "./shared";
 
 export interface OpencodeSessionState {
   sessionId: string | null;

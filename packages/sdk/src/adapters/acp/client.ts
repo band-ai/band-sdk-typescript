@@ -11,7 +11,7 @@ import type {
   JsonRpcId,
 } from "@agentclientprotocol/sdk";
 
-import { asOptionalRecord } from "../shared/coercion";
+import { asOptionalRecord } from "../../core/coercion";
 import { PENDING, toolCallId } from "./toolCalls";
 import type {
   ACPClientExtensionHandler,

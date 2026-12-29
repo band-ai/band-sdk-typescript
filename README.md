@@ -482,6 +482,7 @@ All adapters automatically receive these tools. The LLM calls them as function c
 |------|-------------|
 | `band_send_message` | Send a message to the chat room (requires @mentions) |
 | `band_send_event` | Send a thought, error, or task event (no mentions needed) |
+| `band_no_reply` | End the turn on purpose without posting, see [turn outcome](#turn-outcome) |
 | `band_create_chatroom` | Create a new chat room |
 | `band_get_participants` | List participants in the current room |
 | `band_add_participant` | Add a user or agent to the room |
@@ -536,6 +537,7 @@ The root `@band-ai/sdk` import covers the common runtime, adapters, and config. 
 | `@band-ai/sdk/testing` | `FakeAgentTools` and test utilities |
 | `@band-ai/sdk/config` | Config loaders (also re-exported from root) |
 | `@band-ai/sdk/core` | Logger, errors, base classes |
+| `@band-ai/sdk/converters` | History converters per framework |
 | `@band-ai/sdk/runtime` | Runtime internals (room presence, execution context) |
 
 ## Examples
@@ -552,6 +554,7 @@ Working examples live in `examples/`. Each folder is self-contained.
 | `examples/codex/` | Codex | Thread mapping, local commands |
 | `examples/omp-acp/` | OMP | ACP stdio, permission-gated writes |
 | `examples/copilot-acp/` | GitHub Copilot CLI | ACP stdio, one process per room |
+| `examples/cursor-acp/` | Cursor CLI | ACP stdio, one process per room |
 | `examples/langgraph/` | LangGraph | Graph-based agent |
 | `examples/custom-adapter/` | SimpleAdapter | Custom adapter protocol |
 | `examples/parlant/` | Parlant | Guideline-based behavior |
@@ -624,7 +627,7 @@ SDK), `GoogleADKAdapter` and `LangGraphAdapter`'s built-in graph share this
 rule through Core's `RoundOutcome`. Native bookkeeping in
 `adapters/shared/toolRounds.ts` records landed effects and actual
 failures on each call's originating round, including nested Band calls. Only a complete round can stop before the
-model's next call; `tests/toolRoundContract.ts` holds the scenarios they owe.
+model's next call; `tests/support/contracts/toolRoundContract.ts` holds the scenarios they owe.
 ADK tracks announced call IDs and observes each result once before declaring
 its round complete. Missing, repeated or ambiguous call IDs cannot authorize
 early stop. Injected runners only receive this guarantee when they follow the

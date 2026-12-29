@@ -4,7 +4,7 @@ import type { ToolCallEndStatus } from "../../contracts/events";
 import { mcpToolSpelling, resolveBandToolName } from "../../contracts/toolSchemas";
 import type { Turn } from "../../core/turn";
 import type { NativeActivity } from "../../runtime/workingState";
-import { asOptionalRecord } from "../shared/coercion";
+import { asOptionalRecord } from "../../core/coercion";
 import type { CollectedChunk } from "./types";
 
 // A call is pending until it reports otherwise, and ends on one of the other two.

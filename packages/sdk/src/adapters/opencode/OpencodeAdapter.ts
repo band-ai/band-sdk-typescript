@@ -24,7 +24,7 @@ import { senderAllowlist, type DecisionEntry, type DecisionRegistry, type Regist
 import { replyToSender } from "../shared/replyToSender";
 import { roomContextLines } from "../shared/roomContext";
 import { runUntilReleased } from "../shared/runUntilReleased";
-import { asErrorMessage, asNestedMessage, asOptionalRecord, asString, toDisplayText, truncate } from "../shared/coercion";
+import { asErrorMessage, asNestedMessage, asOptionalRecord, asString, toDisplayText, truncate } from "../../core/coercion";
 import { DeliveryFailedError } from "../../core/deliveryFailedError";
 import { relayReply, type TurnTools } from "../../core/turn";
 import {

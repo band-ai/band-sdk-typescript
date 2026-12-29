@@ -1,7 +1,7 @@
 import { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { FAILURE_METADATA_KEY } from "../../contracts/protocols";
-import { asOptionalRecord, asString } from "../shared/coercion";
+import { asOptionalRecord, asString } from "../../core/coercion";
 import { redactCredentialText } from "../../core/sensitiveTerms";
 
 /** This gateway's `AgentFailure.provider` identity. */

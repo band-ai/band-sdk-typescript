@@ -1,5 +1,5 @@
 import type { TurnTools } from "../core/turn";
-import { asOptionalRecord } from "../adapters/shared/coercion";
+import { asOptionalRecord } from "../core/coercion";
 import {
   CustomToolDefinitionError,
   customToolToOpenAISchema,

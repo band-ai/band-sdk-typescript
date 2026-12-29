@@ -17,12 +17,14 @@ import { DEFAULT_WORKSPACE_DIRECTORY } from "../../src/adapters/shared/roomWorks
 import { sessionConfigSchema } from "../../src/runtime/types";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { ACP_SESSION_EVENT } from "../../src/converters/acp-client";
-import { BandPlatform, person, type BandRoom, type Outcome, type Posted } from "./support/bandPlatform";
-import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, TRUST_FLAG, untrustedWorkspace, type CursorTurn } from "./support/fakeCursorAgent";
-import { activitySequence, recordRuntimeActivity } from "../support/activityReports";
+import { BandPlatform, person, type BandRoom, type Outcome, type Posted } from "../support/fakes/band/bandPlatform";
+import { DEFAULT_CURSOR_ROOM, FakeCursorAgent, TRUST_FLAG, untrustedWorkspace, type CursorTurn } from "../support/fakes/agents/fakeCursorAgent";
+import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
 import { FAILURE_EVENT_TYPE } from "../../src/contracts/protocols";
-import { makeLoggerSpy, MISSING_REPLY, reportedFailures, roomWorkspacePath, tmpRoot, type ReportedFailure } from "../testUtils";
-import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
+import { MISSING_REPLY, type ReportedFailure, reportedFailures } from "../support/utils/failures";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
+import { roomWorkspacePath, tmpRoot } from "../support/utils/tempWorkspace";
+import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../support/contracts/turnOutcomeContract";
 
 const OWNER = "owner";
 const TEAMMATE = "teammate";

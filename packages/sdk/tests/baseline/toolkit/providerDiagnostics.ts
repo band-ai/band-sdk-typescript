@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { AnthropicClientFactory } from "../../../src/adapters/anthropic/model";
 import type { GeminiClientFactory } from "../../../src/adapters/gemini/model";
-import { redactDiagnostics } from "../../support/redactDiagnostics";
+import { redactDiagnostics } from "../../support/live-report/redactDiagnostics";
 import { CATEGORY, scenarioId, type ScenarioId } from "./registry";
 
 const TRACE_ENV = "BAND_BASELINE_PROVIDER_TRACE";

@@ -1,5 +1,5 @@
 import type { HistoryConverter } from "../../contracts/protocols";
-import { asNonEmptyString } from "../shared/coercion";
+import { asNonEmptyString } from "../../core/coercion";
 import type { ChatTurn } from "../shared/history";
 
 export interface LettaMessage extends ChatTurn {

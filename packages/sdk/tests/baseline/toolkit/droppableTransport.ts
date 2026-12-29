@@ -11,7 +11,7 @@ import { DEFAULT_WS_URL } from "../../../src/platform/BandLink";
 import { PhoenixChannelsTransport, resolveWebSocketFactory } from "../../../src/platform/streaming/PhoenixChannelsTransport";
 import type { ReconnectSnapshot } from "../../../src/platform/streaming/transport";
 import { LIVE_EVENT_TIMEOUT_MS } from "../../integration/support/liveHarness";
-import { RecordLog } from "../../testUtils";
+import { RecordLog } from "../../support/utils/recordLog";
 import type { AgentIdentity } from "./agents";
 import { liveRun } from "./liveRun";
 import { waitFor } from "./waitFor";

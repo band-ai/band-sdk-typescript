@@ -6,10 +6,10 @@
  * knows about the other.
  */
 import type { Reporter, SerializedError, TestModule, TestResult } from "vitest/node";
-import { TEST_STATE, type LiveRun } from "../../support/liveRunReport";
-import { redactDiagnosticText } from "../../support/redactDiagnostics";
+import { TEST_STATE, type LiveRun } from "../../support/live-report/liveRunReport";
+import { redactDiagnosticText } from "../../support/live-report/redactDiagnostics";
 
-export { TEST_STATE } from "../../support/liveRunReport";
+export { TEST_STATE } from "../../support/live-report/liveRunReport";
 
 import { ADAPTER_IDS, registry, type AdapterId } from "./adapters";
 import type { ReportedFailure } from "./failureCause";

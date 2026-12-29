@@ -6,7 +6,7 @@
 import { describe, expect } from "vitest";
 
 import { TOOL, ALWAYS_LOAD_META } from "../../src/tools";
-import { AGENT_HANDLE, AGENT_ID, BandPlatform } from "../../../../packages/sdk/tests/flows/support/bandPlatform";
+import { AGENT_HANDLE, AGENT_ID, BandPlatform } from "../../../../packages/sdk/tests/support/fakes/band/bandPlatform";
 import type { ToolReply } from "../support/channelClient";
 import { it, OWNER, PEER, PEER_AGENT, PEER_HANDLE, PEOPLE, QA_MOBILE, QA_WEB, ROOM, USER } from "./support/band";
 import { ClaudeCodeSession, linkTo } from "./support/claudeCode";

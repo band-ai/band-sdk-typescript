@@ -28,7 +28,7 @@ import { relayReply, type TurnTools } from "../../core/turn";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import { observedToolName, SessionUpdateEvents } from "./observedEvents";
 import { systemUpdateParts } from "../shared/conversationPrompt";
-import { asErrorMessage } from "../shared/coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { roomContextLines } from "../shared/roomContext";
 import { framedReplay } from "../shared/historyReplay";
 import { createRoomTurnLock } from "../shared/roomTurnLock";
