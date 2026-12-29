@@ -91,13 +91,10 @@ export class BandACPServerAdapter extends SimpleAdapter<ACPServerSessionState, M
     this.pushHandler = new ACPPushHandler(this)
   }
 
+  /** Binds the editor's connection. Null means the editor left: nobody waits for its prompts, and they must not block its sessions' next ones. */
   public bindConnection(connection: AgentSideConnection | null): void {
     this.connection = connection
-  }
-
-  /** The editor left: nobody waits for its prompts, and they must not block its sessions' next ones. */
-  public releaseConnection(): void {
-    this.connection = null
+    if (connection) return
     for (const [roomId, pending] of this.pendingPrompts) {
       this.settlePendingPrompt(roomId, pending, { kind: "cancelled" })
     }

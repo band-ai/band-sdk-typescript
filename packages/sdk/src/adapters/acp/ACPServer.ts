@@ -83,7 +83,7 @@ export class ACPServer implements Agent {
     void connection.closed.finally(() => {
       // A newer connection may already have replaced this one.
       if (this.connection === connection) {
-        this.adapter.releaseConnection()
+        this.adapter.bindConnection(null)
       }
     })
 
