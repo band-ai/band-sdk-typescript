@@ -4,7 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +28,7 @@ function linkedFiles(path: string): string[] {
   return [...read(path).matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)]
     .map(([, target]) => target!)
     .filter((target) => !/^[a-z]+:/.test(target))
-    .map((target) => join(dirname(path), target));
+    .map((target) => posix.join(posix.dirname(path), target));
 }
 
 describe("agent guidance", () => {
@@ -50,7 +50,7 @@ describe("agent guidance", () => {
   });
 
   it.each(guides)("%s is loaded by Claude Code through the CLAUDE.md beside it", (path) => {
-    expect(read(join(dirname(path), "CLAUDE.md")).trim()).toBe(`@${GUIDE}`);
+    expect(read(posix.join(posix.dirname(path), "CLAUDE.md")).trim()).toBe(`@${GUIDE}`);
   });
 
   it.each(guides)("%s links only to files that exist", (path) => {

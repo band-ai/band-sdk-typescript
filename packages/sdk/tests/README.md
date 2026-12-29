@@ -13,14 +13,15 @@ Put a test in the folder for the area it covers:
 | `packaging/` | public exports, import boundaries, the built package |
 | `repo-guards/` | repository-wide checks: old brand names, and the size and links of agent guidance; CI runs them on every PR |
 | `flows/` | a whole agent against a fake Band platform |
-| `support/` | helpers shared by several folders, see [Find a helper](#find-a-helper) |
-| `fixtures/` | recorded data, nothing that runs |
+| `support/` | fakes, contracts and test utilities, see [Find a helper](#find-a-helper) |
+| `fixtures/` | recorded data, its loader, and typed contracts; nothing a test starts |
 
 CI runs `runtime/journal/` and `repo-guards/` by folder, so a test added there is picked up.
 
 ## Find a helper
 
-`support/` is split by what a helper is. A helper only one folder needs sits in that folder, as in `examples/support/`.
+`support/` is split by what a helper is. A helper that only makes sense for one
+folder's tests sits in that folder, as in `examples/support/`.
 
 | Folder | Holds |
 |---|---|

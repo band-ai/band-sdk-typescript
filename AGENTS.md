@@ -101,7 +101,7 @@ Before changing an area, read its `AGENTS.md`: it holds the rules the code canno
 | One framework's adapter, A2A, ACP | `packages/sdk/src/adapters/<framework>/` | [adapters](packages/sdk/src/adapters/AGENTS.md) |
 | History converters | `packages/sdk/src/converters/` | |
 | Tool schemas, DTOs, protocols | `packages/sdk/src/contracts/` | |
-| Errors, logger, turns, small shared helpers | `packages/sdk/src/core/` | |
+| Errors, logger, how a turn ends, small shared helpers | `packages/sdk/src/core/` | [turn outcome](README.md#turn-outcome) |
 | Band tools over MCP | `packages/sdk/src/mcp/` | [runtime](packages/sdk/src/runtime/AGENTS.md#band-tools) |
 | Linear bridge | `packages/sdk/src/integrations/linear/` | |
 | Config loaders | `packages/sdk/src/config/` | |
