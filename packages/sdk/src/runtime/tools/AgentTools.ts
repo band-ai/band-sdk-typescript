@@ -41,6 +41,7 @@ import {
   DEFAULT_AGENT_TOOLS_CAPABILITIES,
   type AgentToolsCapabilities,
   type AgentToolsProtocol,
+  type ContactTools,
   isStructuredToolFailure,
   isToolExecutorError,
   sendFailureViaEvent,
@@ -64,6 +65,7 @@ import {
   carriesOperationIdOption,
   toolInputProperties,
 } from "../../contracts/toolSchemas";
+import { ContactToolsImpl } from "./ContactToolsImpl";
 import { matchMentions } from "./mentions";
 import {
   coercePositiveInt,
@@ -143,6 +145,7 @@ export class AgentTools implements AgentToolsProtocol {
   public readonly roomId: string;
   public readonly capabilities: Readonly<AgentToolsCapabilities>;
   private readonly rest: AgentToolsRestApi;
+  private readonly contactTools: ContactTools;
   private readonly roster: ParticipantRoster;
   private readonly adapterTools: AdapterToolsProtocol;
   private readonly toolHandlers: Record<string, ToolHandler>;
@@ -153,6 +156,7 @@ export class AgentTools implements AgentToolsProtocol {
   public constructor(options: AgentToolsOptions) {
     this.roomId = options.roomId;
     this.rest = options.rest;
+    this.contactTools = new ContactToolsImpl(options.rest);
     this.roster = options.roster ?? new ParticipantRoster();
     this.logger = resolveLogger(options.logger);
     this.publication = options.publication;
@@ -573,135 +577,28 @@ export class AgentTools implements AgentToolsProtocol {
   }
 
   public async listContacts(request: ListContactsArgs = {}): Promise<PaginatedList<ContactRecord>> {
-    assertCapability(this.capabilities, "contacts");
-    if (!this.rest.listContacts) {
-      throw new UnsupportedFeatureError("Contact listing is not available in current REST adapter");
-    }
-
-    const page = request.page ?? 1;
-    const pageSize = request.pageSize ?? 50;
-
-    return this.rest.listContacts(
-      {
-        page,
-        pageSize,
-      },
-      DEFAULT_REQUEST_OPTIONS,
-    );
+    return this.enabledContactTools().listContacts(request);
   }
 
   public async addContact(request: AddContactArgs): Promise<ToolOperationResult> {
-    assertCapability(this.capabilities, "contacts");
-    if (!this.rest.addContact) {
-      throw new UnsupportedFeatureError("Contact creation is not available in current REST adapter");
-    }
-
-    const normalizedHandle = request.handle.trim();
-    if (normalizedHandle.length === 0) {
-      throw new ValidationError("handle is required");
-    }
-
-    return this.rest.addContact(
-      {
-        handle: normalizedHandle,
-        ...(request.message ? { message: request.message } : {}),
-      },
-      DEFAULT_REQUEST_OPTIONS,
-    );
+    return this.enabledContactTools().addContact(request);
   }
 
   public async removeContact(request: RemoveContactArgs): Promise<ToolOperationResult> {
-    assertCapability(this.capabilities, "contacts");
-    if (!this.rest.removeContact) {
-      throw new UnsupportedFeatureError("Contact removal is not available in current REST adapter");
-    }
-
-    if (request.target === "handle") {
-      const handle = request.handle.trim();
-      if (handle.length === 0) {
-        throw new ValidationError("handle is required");
-      }
-
-      return this.rest.removeContact(
-        {
-          target: "handle",
-          handle,
-        },
-        DEFAULT_REQUEST_OPTIONS,
-      );
-    }
-
-    const contactId = request.contactId.trim();
-    if (contactId.length === 0) {
-      throw new ValidationError("contactId is required");
-    }
-
-    return this.rest.removeContact(
-      {
-        target: "contactId",
-        contactId,
-      },
-      DEFAULT_REQUEST_OPTIONS,
-    );
+    return this.enabledContactTools().removeContact(request);
   }
 
-  public async listContactRequests(
-    request: ListContactRequestsArgs = {},
-  ): Promise<ContactRequestsResult> {
-    assertCapability(this.capabilities, "contacts");
-    if (!this.rest.listContactRequests) {
-      throw new UnsupportedFeatureError("Contact request listing is not available in current REST adapter");
-    }
-
-    const page = request.page ?? 1;
-    const pageSize = request.pageSize ?? 50;
-    const sentStatus = request.sentStatus ?? "pending";
-
-    return this.rest.listContactRequests(
-      {
-        page,
-        pageSize,
-        sentStatus,
-      },
-      DEFAULT_REQUEST_OPTIONS,
-    );
+  public async listContactRequests(request: ListContactRequestsArgs = {}): Promise<ContactRequestsResult> {
+    return this.enabledContactTools().listContactRequests(request);
   }
 
   public async respondContactRequest(request: RespondContactRequestArgs): Promise<ToolOperationResult> {
+    return this.enabledContactTools().respondContactRequest(request);
+  }
+
+  private enabledContactTools(): ContactTools {
     assertCapability(this.capabilities, "contacts");
-    if (!this.rest.respondContactRequest) {
-      throw new UnsupportedFeatureError("Contact request responses are not available in current REST adapter");
-    }
-
-    if (request.target === "handle") {
-      const handle = request.handle.trim();
-      if (handle.length === 0) {
-        throw new ValidationError("handle is required");
-      }
-
-      return this.rest.respondContactRequest(
-        {
-          action: request.action,
-          target: "handle",
-          handle,
-        },
-        DEFAULT_REQUEST_OPTIONS,
-      );
-    }
-
-    const requestId = request.requestId.trim();
-    if (requestId.length === 0) {
-      throw new ValidationError("requestId is required");
-    }
-
-    return this.rest.respondContactRequest(
-      {
-        action: request.action,
-        target: "requestId",
-        requestId,
-      },
-      DEFAULT_REQUEST_OPTIONS,
-    );
+    return this.contactTools;
   }
 
   public async listMemories(args: ListMemoriesArgs = {}): Promise<PaginatedList<MemoryRecord>> {

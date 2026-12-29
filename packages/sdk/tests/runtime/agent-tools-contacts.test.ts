@@ -142,4 +142,18 @@ describe("AgentTools contacts", () => {
       expect.any(Object),
     );
   });
+
+  it.each<[string, (tools: AgentTools) => Promise<unknown>]>([
+    ["listContacts", (tools) => tools.listContacts()],
+    ["addContact", (tools) => tools.addContact({ handle: "@jane" })],
+    ["removeContact", (tools) => tools.removeContact({ target: "handle", handle: "@jane" })],
+    ["listContactRequests", (tools) => tools.listContactRequests()],
+    ["respondContactRequest", (tools) => tools.respondContactRequest({ action: "approve", target: "handle", handle: "@jane" })],
+  ])("refuses %s without a request when contacts are disabled", async (method, call) => {
+    const rest = new SpyRestApi();
+    const tools = new AgentTools({ roomId: "room-1", rest: createFacade(rest), capabilities: { contacts: false } });
+
+    await expect(call(tools)).rejects.toThrow("Contacts is disabled by runtime capabilities");
+    expect(rest[method as keyof SpyRestApi]).not.toHaveBeenCalled();
+  });
 });
