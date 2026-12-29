@@ -48,6 +48,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
 | An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
 | An ACP connection made of spies | `buildMockConnection()` in `fakes/agents/mockAcpConnection.ts` |
+| A Codex app-server that plays one scripted turn | `ScriptedCodexClient` in `fakes/agents/scriptedCodexClient.ts` |
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
 | Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
 | A tool-calling model that records its requests | `CaptureToolCallingModel` in `fakes/agents/captureToolCallingModel.ts` |
