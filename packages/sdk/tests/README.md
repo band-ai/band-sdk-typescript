@@ -46,6 +46,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | To assert the exact REST request a tool sends | `SpyRestApi` in `fakes/band/spyRestApi.ts` |
 | The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
 | A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
+| The `phoenix` package's `Socket` and `Channel` under the real transport | `FakeSocket`, `FakeChannel` in `fakes/band/fakePhoenixSocket.ts`, loaded with `await vi.hoisted(() => import(...))` |
 | A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
 | Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
 | An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
