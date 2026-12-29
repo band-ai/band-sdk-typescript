@@ -1,5 +1,7 @@
 import { createServer } from "node:net";
 
+import { delayUntilStopped } from "../../core/signals";
+
 export interface OpencodeClientLike {
   createSession(input?: { title?: string }): Promise<Record<string, unknown>>;
   getSession(sessionId: string): Promise<Record<string, unknown>>;
@@ -234,9 +236,11 @@ abstract class SdkOpencodeClientBase implements OpencodeClientLike {
 
   public async *iterEvents(): AsyncIterable<Record<string, unknown>> {
     const runtime = await this.getRuntime();
+    const { signal } = this.eventsAbortController;
     const events = await runtime.client.event.subscribe(
       this.scope(),
-      { signal: this.eventsAbortController.signal },
+      // The SDK's own retry sleep ignores `signal`, which would hold up a close for the whole backoff.
+      { signal, sseSleepFn: (ms: number) => delayUntilStopped(ms, signal) },
     );
 
     for await (const event of events.stream) {
