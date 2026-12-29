@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import { ACPClientAdapter } from "../acp";
-import { assertPermissionTimeoutMs } from "../acp/ACPRoomAgent";
+import { assertPermissionTimeoutMs } from "../shared/permissionTimeout";
 import { defaultWorkspaceRoot } from "../shared/roomWorkspace";
 import { CURSOR_TRUST_WORKSPACE_FLAG, CursorRoomAgent, DEFAULT_CURSOR_ACP_COMMAND, type CursorACPAdapterOptions, type CursorDecisionSettings } from "./CursorRoomAgent";
 

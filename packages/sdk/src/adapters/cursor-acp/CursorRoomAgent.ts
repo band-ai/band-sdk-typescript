@@ -13,8 +13,9 @@ import type {
   ACPClientStdioOptions,
   ACPPermissionRequest,
 } from "../acp";
-import { ACPRoomAgent, type ACPRoomAgentOptions } from "../acp/ACPRoomAgent";
+import { ACPRoomAgent } from "../acp/ACPRoomAgent";
 import { ACP_PERMISSION_METHOD } from "../acp/client";
+import type { ACPRoomAgentOptions } from "../acp/clientOptions";
 import { CURSOR_ASK_QUESTION_METHOD, CURSOR_CREATE_PLAN_METHOD } from "../acp/cursorExtensions";
 import type { ACPPermissionAbandonReason, ACPPermissionEndReason, CollectedChunk } from "../acp/types";
 import { abandon } from "../shared/abandon";

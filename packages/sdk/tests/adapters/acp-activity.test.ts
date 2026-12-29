@@ -1,7 +1,7 @@
 import { AgentSideConnection, ndJsonStream, ClientSideConnection, RequestError, type Agent, type AnyMessage, type Client, type SessionUpdate, type AgentCapabilities } from "@agentclientprotocol/sdk";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ACPClientAdapter } from "../../src/adapters/acp/ACPClientAdapter";
-import { createSubprocessConnection } from "../../src/adapters/acp/ACPRoomAgent";
+import { createSubprocessConnection } from "../../src/adapters/acp/subprocessConnection";
 import { BandPlatform, person, type RecordingRestApi } from "../support/fakes/band/bandPlatform";
 import { activitySequence, recordRuntimeActivity } from "../support/utils/activityReports";
 import { activityWhileProviderFails } from "../support/utils/activityWhileProviderFails";

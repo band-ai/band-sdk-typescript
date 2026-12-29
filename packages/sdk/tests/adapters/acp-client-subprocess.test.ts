@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { ACPClientAdapter, type ACPClientAdapterOptions } from "../../src/adapters/acp";
-import { createSubprocessConnection } from "../../src/adapters/acp/ACPRoomAgent";
+import { createSubprocessConnection } from "../../src/adapters/acp/subprocessConnection";
 import { BandACPClient } from "../../src/adapters/acp/client";
 import { runAcpTurn } from "../support/utils/acpTurn";
 import { FakeTools } from "../support/fakes/band/fakeTools";

@@ -1,3 +1,5 @@
+import { expect } from "vitest";
+
 import type { ACPClientAdapter } from "../../../src/adapters/acp";
 import type { ACPClientSessionState } from "../../../src/converters/acp-client";
 import { FakeTools } from "../fakes/band/fakeTools";
@@ -18,4 +20,11 @@ export async function runAcpTurn(
     null,
     { isSessionBootstrap: true, roomId },
   )
+}
+
+/** A replayed transcript leads the prompt: the history section carries `earlierLine` ahead of the live message. */
+export function expectReplayedBefore(promptText: string | undefined, earlierLine: string, liveText: string): void {
+  expect(promptText).toContain("[Conversation History]")
+  expect(promptText).toContain(earlierLine)
+  expect(promptText!.indexOf(earlierLine)).toBeLessThan(promptText!.indexOf(liveText))
 }
