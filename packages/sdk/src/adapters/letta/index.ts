@@ -1,14 +1,13 @@
-export {
-  LettaAdapter,
-  type LettaAdapterOptions,
-  type LettaAgentCreateParams,
-  type LettaClientLike,
-  type LettaClientFactory,
-  type LettaMessageCreateParams,
-  type LettaRequestOptions,
-  type LettaResponse,
-  type LettaResponseMessage,
-} from "./LettaAdapter";
+export { LettaAdapter, type LettaAdapterOptions } from "./LettaAdapter";
+export type {
+  LettaAgentCreateParams,
+  LettaClientLike,
+  LettaClientFactory,
+  LettaMessageCreateParams,
+  LettaRequestOptions,
+  LettaResponse,
+  LettaResponseMessage,
+} from "./client";
 export {
   LettaHistoryConverter,
   type LettaMessage,

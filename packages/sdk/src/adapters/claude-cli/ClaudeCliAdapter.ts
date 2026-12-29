@@ -2,13 +2,9 @@ import { ClaudeCliHistoryConverter, type ClaudeCliSessionState } from "../../con
 import { ValidationError } from "../../core/errors";
 import type { TurnTools } from "../../core/turn";
 import { RoomScopedAdapter } from "../shared/roomScopedAdapter";
-import {
-  ClaudeCliRoomAgent,
-  validateClaudeArgs,
-  type ClaudeCliAdapterOptions,
-  type ClaudeRoomAgentOptions,
-  type ClaudeTurnUsage,
-} from "./ClaudeRoomAgent";
+import { ClaudeCliRoomAgent } from "./ClaudeRoomAgent";
+import { validateClaudeArgs } from "./command";
+import type { ClaudeCliAdapterOptions, ClaudeRoomAgentOptions, ClaudeTurnUsage } from "./options";
 
 /**
  * Runs the user's installed Claude Code CLI, one process per turn, resumed with
@@ -70,19 +66,19 @@ export function validateClaudeCliOptions(options: ClaudeCliAdapterOptions): stri
   return argv;
 }
 
+export { AUTHORIZED_SERVERS_TIMEOUT_MS } from "./ClaudeRoomAgent";
 export {
-  AUTHORIZED_SERVERS_TIMEOUT_MS,
   CLAUDE_PERMISSION_TOOL,
   DEFAULT_CLAUDE_CLI_COMMAND,
   DENIED_CLAUDE_CLI_TOOLS,
   RESERVED_CLAUDE_FLAGS,
-  ClaudeCliRoomAgent,
   validateClaudeArgs,
-} from "./ClaudeRoomAgent";
+} from "./command";
+export { ClaudeCliRoomAgent } from "./ClaudeRoomAgent";
 export type {
   ClaudeAuthorizedServersResolver,
   ClaudeCliAdapterOptions,
   ClaudePermissionEndReason,
   ClaudePermissionPrompt,
   ClaudeTurnUsage,
-} from "./ClaudeRoomAgent";
+} from "./options";

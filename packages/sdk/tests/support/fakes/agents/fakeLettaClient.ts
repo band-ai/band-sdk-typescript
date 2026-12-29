@@ -3,7 +3,7 @@ import type {
   LettaRequestOptions,
   LettaResponse,
   LettaMessageCreateParams,
-} from "../../../../src/adapters/letta/LettaAdapter";
+} from "../../../../src/adapters/letta/client";
 
 export class FakeLettaClient implements LettaClientLike {
   public agentCreateCount = 0;

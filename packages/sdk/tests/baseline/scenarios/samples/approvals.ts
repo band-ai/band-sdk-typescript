@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { expect } from "vitest";
 
 import type { FrameworkAdapter } from "../../../../src/contracts/protocols";
-import type { OpencodeApprovalMode } from "../../../../src/adapters/opencode/OpencodeAdapter";
+import type { OpencodeApprovalMode } from "../../../../src/adapters/opencode/options";
 import { OPENCODE_DECISION_MESSAGES } from "../../../../src/adapters/opencode/messages";
 import { ASK_KIND, REPLY_WORDS, type ReplyWord } from "../../../../src/adapters/opencode/replies";
 import { ADAPTER, buildOpencode, type AdapterId } from "../../toolkit/adapters";

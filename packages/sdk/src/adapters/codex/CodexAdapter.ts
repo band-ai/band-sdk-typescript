@@ -1,7 +1,8 @@
 import type { TurnTools } from "../../core/turn";
 import type { HistoryProvider } from "../../runtime/types";
 import { RoomScopedAdapter } from "../shared/roomScopedAdapter";
-import { CodexRoomAgent, type CodexAdapterOptions } from "./CodexRoomAgent";
+import { CodexRoomAgent } from "./CodexRoomAgent";
+import type { CodexAdapterOptions } from "./options";
 
 /**
  * Runs the Codex app-server, one process per room. Each room's process runs in

@@ -1,10 +1,9 @@
 import type { ClaudeCliSessionState } from "../../converters/claude-cli";
 import type { AgentEventListener, RoomAgentIdentity } from "../../contracts/events";
-import { createDeferred, type Deferred } from "../../core/deferred";
-import { rethrowIfRecoverableTurnFailure, ValidationError } from "../../core/errors";
+import { createDeferred } from "../../core/deferred";
+import { rethrowIfRecoverableTurnFailure } from "../../core/errors";
 import { resolveLogger, type Logger } from "../../core/logger";
 import { FAILURE_CODE_TIMEOUT, agentFailure, reportTurnFailure } from "../../core/providerFailure";
-import { REDACTED_VALUE, SENSITIVE_KEY_TERMS, redactCredentialText } from "../../core/sensitiveTerms";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
@@ -14,13 +13,11 @@ import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
 import { trackNativeActivity } from "../../runtime/turns/workingState";
 import type { McpServer } from "@agentclientprotocol/sdk";
-import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
 import { asErrorMessage } from "../../core/coercion";
 import { systemUpdateParts } from "../shared/conversationPrompt";
 import { framedReplay } from "../shared/historyReplay";
 import { roomContextLines } from "../shared/roomContext";
 import { createRoomTurnLock } from "../shared/roomTurnLock";
-import type { WorkspaceForRoom } from "../shared/roomWorkspace";
 import { assertTurnTimeoutMs } from "../shared/turnTimeout";
 import { withTimeout } from "../shared/withTimeout";
 import {
@@ -31,58 +28,29 @@ import {
   type ClaudeCliStartConfig,
   type ClaudeProcessFactory,
 } from "./client";
+import { CLAUDE_PERMISSION_TOOL, DENIED_CLAUDE_CLI_TOOLS, backendUrl, claudeCommand, type ClaudeLaunch } from "./command";
+import { CLOSED_GENERATION, bind, endPermissions, revoke, type Generation } from "./generation";
+import type {
+  ClaudeAuthorizedServersResolver,
+  ClaudeCliAdapterOptions,
+  ClaudePermissionEndReason,
+  ClaudePermissionPrompt,
+  ClaudeRoomAgentOptions,
+  ClaudeTurnUsage,
+} from "./options";
 import {
   CLAUDE_PROTOCOL,
-  encodeMcpConfig,
   encodePermissionDecision,
   parsePermissionRequest,
   type ClaudeEvent,
   type ClaudePermissionDecision,
   type ClaudePermissionRequest,
-  type ClaudeResultFrame,
 } from "./protocol";
+import { readUsage, type ActiveTurn } from "./turn";
+import { observeTurnEvent, postEvents, type TurnEventSink } from "./turnEvents";
 
-export const DEFAULT_CLAUDE_CLI_COMMAND = ["claude"] as const;
-
-/**
- * The callback tool the CLI asks when a tool use needs approval. It is served on
- * Band's own MCP server but is never part of Band's tool catalog, and the CLI
- * keeps it from the model; only the CLI calls it.
- */
-export const CLAUDE_PERMISSION_TOOL = "band_permission_decision";
-
-/**
- * They list, prompt, or send files to the OS user's other Claude Code sessions;
- * a Band agent talks only through Band tools. `ToolSearch` is excluded so the
- * Band tools are offered directly instead of behind a search round trip.
- */
-export const DENIED_CLAUDE_CLI_TOOLS = ["ListAgents", "SendMessage", "SendFile", "ToolSearch"] as const;
-
-/** Flags the transport owns; a host-supplied argument cannot replace them. */
-export const RESERVED_CLAUDE_FLAGS = [
-  "--print",
-  "--input-format",
-  "--output-format",
-  "--verbose",
-  "--strict-mcp-config",
-  "--mcp-config",
-  "--permission-prompts",
-  "--permission-prompt-tool",
-  "--setting-sources",
-  "--resume",
-  "--session-id",
-  "--no-session-persistence",
-  "--disallowedTools",
-  "--allowedTools",
-  "--model",
-  "--effort",
-  "--permission-mode",
-  "--plugin-dir",
-  "--bare",
-  "--dangerously-skip-permissions",
-  "--allow-dangerously-skip-permissions",
-  "--tools",
-] as const;
+/** How long a generation waits for the resolver before starting without them. */
+export const AUTHORIZED_SERVERS_TIMEOUT_MS = 10_000;
 
 const DEFAULT_TURN_TIMEOUT_MS = 60 * 60_000;
 // The CLI acknowledging an interrupt; the turn itself ends on its own result frame.
@@ -90,176 +58,6 @@ const INTERRUPT_ACK_TIMEOUT_MS = 10_000;
 
 /** How long a closed generation's Band server may take to stop before the room moves on. */
 const BACKEND_STOP_TIMEOUT_MS = 1_000;
-/** Loading no settings source is how a Band agent is kept out of the host's own Claude Code setup. */
-const NO_SETTING_SOURCES = "";
-/** A generation whose tools are closed answers nothing, however the request arrives. */
-const CLOSED_GENERATION = "This turn is closed; the request was refused.";
-
-const SENSITIVE_KEY = new RegExp(`(${SENSITIVE_KEY_TERMS})`, "i");
-
-/** What the adapter asks the host to decide, in the shape the CLI reported. */
-export interface ClaudePermissionPrompt extends ClaudePermissionRequest {
-  roomId: string;
-  sessionId: string;
-}
-
-/**
- * Hands over the servers the person authorized at the moment each turn's CLI
- * process starts, rather than once at construction.
- *
- * Called once per generation, before the spawn, and bounded by the adapter's own
- * deadline (see `AUTHORIZED_SERVERS_TIMEOUT_MS`): a host that is slow, failing or
- * gone costs that turn its extra servers and never costs it the start. When the
- * resolver rejects or its bound expires, the adapter logs at warn and the turn
- * runs with Band's own server alone. The static array form of `extraMcpServers`
- * needs neither the call nor the bound, and behaves exactly as before.
- */
-export type ClaudeAuthorizedServersResolver = (
-  signal: AbortSignal,
-) => Promise<readonly McpServer[]>;
-
-/** How long a generation waits for the resolver before starting without them. */
-export const AUTHORIZED_SERVERS_TIMEOUT_MS = 10_000;
-
-/**
- * Why a permission request's `signal` aborted: given up on (`timeout`, the room
- * or adapter stopping, the process failing, the turn cancelled), answered
- * (`settled`), or ended without a usable answer (`no-answer`).
- */
-export type ClaudePermissionEndReason =
-  | "timeout"
-  | "room-closed"
-  | "adapter-stopped"
-  | "connection-lost"
-  | "turn-cancelled"
-  | "settled"
-  | "no-answer";
-
-/** What one turn spent, taken from the CLI's latest-turn fields only. */
-export interface ClaudeTurnUsage {
-  available: boolean;
-  /** Per-model usage the CLI attributed to the turn that just ended. */
-  byModel: Record<string, unknown> | null;
-  /** Why usage is unavailable, when it is: never a zero dressed up as a number. */
-  reason: string | null;
-}
-
-export interface ClaudeCliAdapterOptions {
-  /** Defaults to `claude` on PATH. Must be the installed Claude Code CLI. */
-  command?: string | string[];
-  cwd?: string;
-  /** Replaces the default `<cwd>/.band-workspaces/<roomId>` layout. Cannot combine with `cwd`. */
-  workspaceForRoom?: WorkspaceForRoom;
-  /** Added to this process's environment for the CLI process. */
-  env?: Record<string, string>;
-  /** Merged into the first turn's system context. */
-  customSection?: string;
-  model?: string;
-  effort?: "low" | "medium" | "high" | "xhigh" | "max";
-  /**
-   * The CLI's own permission mode. `manual` is accepted and mapped to `default`.
-   * `auto` uses Claude Code's permission policy and routes its approval prompts
-   * through Band. The CLI must confirm an explicit mode during startup.
-   */
-  permissionMode?: "default" | "acceptEdits" | "plan" | "dontAsk" | "manual" | "auto";
-  /** Directories or archives the CLI loads as plugins for this session. */
-  pluginDirs?: string[];
-  /** Tools the CLI may use without asking, in the CLI's own rule syntax. */
-  allowedTools?: string[];
-  /** More tools the model may call, run in this process with the room's tools. */
-  additionalTools?: McpToolRegistration[];
-  enableMemoryTools?: boolean;
-  /** Exposes the room's board and task tools; Band serves them only with the `tasks` capability. */
-  enableTaskTools?: boolean;
-  /**
-   * Set to ask the host about each tool use, native or MCP. Unset, every request
-   * is declined: a Band agent never approves its own tool calls by default.
-   * `signal` aborts with a {@link ClaudePermissionEndReason}, and an answer
-   * arriving after that is discarded.
-   */
-  resolvePermission?: (prompt: ClaudePermissionPrompt, signal: AbortSignal) => Promise<ClaudePermissionDecision | undefined>;
-  /** Only meaningful with `resolvePermission`. Defaults to five minutes. */
-  permissionTimeoutMs?: number;
-  /** Defaults to an hour; on expiry the turn fails and its process is retired. */
-  turnTimeoutMs?: number;
-  /** Overrides the CLI version floor, for a host that pins its own CLI. */
-  minimumVersion?: string;
-  /**
-   * MCP servers the person authorized, in order, using ACP's own shape. Band's
-   * server is always appended last under its own name and cannot be shadowed, so
-   * an entry named like it is dropped. Their tools are never pre-approved: they
-   * go through the permission callback like any other tool.
-   */
-  extraMcpServers?: readonly McpServer[] | ClaudeAuthorizedServersResolver;
-  logger?: Logger;
-  /** Starts the CLI process; must start one dedicated to this room's turn. */
-  spawnProcess?: ClaudeProcessFactory;
-  /** Builds the room's Band MCP backend; replaced in tests that need no network. */
-  mcpBackendFactory?: typeof createBandMcpBackend;
-  /** Overrides the handshake floor and timeouts in tests that drive a fake process. */
-  startConfig?: ClaudeCliStartConfig;
-}
-
-/** What one room's engine is built from: the adapter's options, bound to that room. */
-export interface ClaudeRoomAgentOptions extends Omit<ClaudeCliAdapterOptions, "command" | "cwd" | "workspaceForRoom"> {
-  command: string[];
-  /** The room's claimed workspace; its process runs here. */
-  cwd: string;
-  roomId: string;
-  /** Where the room reports local events; nothing sent here is posted. */
-  observer?: AgentEventListener;
-}
-
-/**
- * One CLI process and the Band access it was given. A generation is bound to
- * exactly one turn, and once closed it answers nothing: a request that arrives
- * late — an MCP call the model queued, or a permission decision a host sat on —
- * is refused rather than run against the next turn's tools.
- */
-interface Generation {
-  readonly id: number;
-  client: ClaudeCliClient;
-  backend: BandMcpBackend;
-  /** The turn this generation serves; set once, by `bind`. */
-  tools?: TurnTools;
-  bound: boolean;
-  revoked: boolean;
-  readonly permissions: Set<AbortController>;
-  /**
-   * Ends the start phase as well as the turn: a generation closed while the
-   * host is still choosing its authorized servers must not sit and wait for an
-   * answer nothing will use.
-   */
-  readonly startAbort: AbortController;
-  /** Tool uses this generation has already answered; a second ask is refused. */
-  readonly settled: Set<string>;
-  endReason: ClaudePermissionEndReason;
-  /**
-   * The teardown every caller awaits. A boolean only prevents a second one from
-   * starting; a caller that saw it set walked away while the first was still
-   * draining the process. Sharing the promise joins them.
-   */
-  closing?: Promise<void>;
-}
-
-/** The turn holding the room. */
-interface ActiveTurn {
-  cancelled: boolean;
-  readonly cancellation: Deferred<void>;
-  readonly tools: TurnTools;
-  readonly native: ReturnType<typeof trackNativeActivity>;
-  /** The assistant's text, message by message, for the closing reply. */
-  readonly texts: string[];
-  /** Native tool calls started and not yet ended, by tool-use id. */
-  readonly calls: Map<string, string>;
-  /** Redacted tool records, posted when the turn ends and dropped when it is cancelled. */
-  readonly events: Array<{ content: string; messageType: "tool_call" | "tool_result"; metadata: Record<string, unknown> }>;
-  usage: ClaudeTurnUsage;
-  /** The terminal result frame, when the CLI wrote one. */
-  result: ClaudeResultFrame | null;
-  /** Set only while this turn's prompt is in flight; a cancel interrupts it. */
-  client?: ClaudeCliClient;
-}
 
 class ClaudeTurnCancelledError extends Error {}
 
@@ -306,6 +104,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
   private readonly observer: AgentEventListener;
   /** Extra tools the host executes; like Band's own, they are not the model's work. */
   private readonly localToolNames: ReadonlySet<string>;
+  private readonly turnEvents: TurnEventSink;
   private readonly turns = createRoomTurnLock();
   private activeTurn: ActiveTurn | undefined;
   private live: Generation | null = null;
@@ -359,6 +158,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       ...DENIED_CLAUDE_CLI_TOOLS,
     ]);
     assertPermissionTimeoutMs(this.permissionTimeoutMs);
+    this.turnEvents = { roomId: this.roomId, observer: this.observer, logger: this.logger, localToolNames: this.localToolNames };
   }
 
   /** What the last completed turn spent; unavailable, never assumed, until one has. */
@@ -425,7 +225,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       } finally {
         turn.native.endAll();
         const live = this.live;
-        if (live) this.endPermissions(live, live.endReason ?? "no-answer");
+        if (live) endPermissions(live, live.endReason ?? "no-answer");
         if (this.activeTurn === turn) this.activeTurn = undefined;
       }
     });
@@ -447,8 +247,8 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     turn.cancellation.resolve();
     const generation = this.live;
     if (generation) {
-      this.revoke(generation, "turn-cancelled");
-      this.endPermissions(generation, "turn-cancelled");
+      revoke(generation, "turn-cancelled");
+      endPermissions(generation, "turn-cancelled");
       if (turn.client) {
         try {
           await withTimeout(
@@ -510,7 +310,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     try {
       generation = await this.untilCancelled(turn, pending);
       if (!generation.bound) {
-        this.bind(generation, turn);
+        bind(generation, turn.tools);
       }
       const liveMessage = [...systemUpdateParts(participantsMessage, contactsMessage), message.content].join("\n\n");
       const prompt = this.owesReplay
@@ -524,7 +324,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       const outcome = await withTimeout(
         generation.client.runTurn(prompt, {
           validateStartupPermissionMode: (mode) => this.assertPermissionMode(mode),
-          onEvent: (event) => this.observeEvent(turn, generation!, event),
+          onEvent: (event) => this.observeEvent(turn, event),
         }),
         this.turnTimeoutMs,
         () => new ClaudeTurnTimeoutError(),
@@ -542,7 +342,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       if (outcome.interrupted || turn.cancelled) {
         throw new ClaudeTurnCancelledError();
       }
-      await this.postEvents(turn);
+      await postEvents(turn);
       this.owesReplay = false;
       await relayReply(turn.tools, turn.texts.join("\n\n"), [{ id: message.senderId, handle: message.senderName ?? message.senderType }]);
       if (turn.result.isError || (turn.result.subtype && turn.result.subtype !== "success")) {
@@ -572,7 +372,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
         turn.tools.turn.settle();
         return;
       }
-      await this.postEvents(turn);
+      await postEvents(turn);
       if (generation) await this.retire(generation, "connection-lost");
       if (error instanceof ClaudeTurnTimeoutError) {
         await reportTurnFailure(
@@ -721,7 +521,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       const url = backendUrl(backend);
       client = await ClaudeCliClient.start(
         this.spawnProcess,
-        { command: this.claudeCommand(url, backend, authorized), cwd: this.cwd, env: this.env, logger: this.logger },
+        { command: claudeCommand(this.launch(), url, backend, authorized), cwd: this.cwd, env: this.env, logger: this.logger },
         this.startConfig,
       );
       if (generationId !== this.generation) {
@@ -754,16 +554,6 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       }
       throw error;
     }
-  }
-
-  private assertPermissionMode(reported: string | null): void {
-    const requested = this.permissionMode;
-    if (requested === undefined || reported === requested) return;
-    throw new ClaudeProcessError(
-      reported === null
-        ? `the Claude CLI did not report a permission mode for the requested ${requested}`
-        : `the Claude CLI started in permission mode ${reported} instead of the requested ${requested}`,
-    );
   }
 
   /**
@@ -825,60 +615,26 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     });
   }
 
-  /** The CLI's argv: the transport flags, then the session's policy, then the host's. */
-  private claudeCommand(
-    bandUrl: string,
-    backend: BandMcpBackend,
-    authorizedServers: readonly McpServer[],
-  ): string[] {
-    const config = encodeMcpConfig(
-      { type: "http", url: bandUrl, headers: { Authorization: `Bearer ${backend.authToken ?? ""}` } },
-      authorizedServers,
+  private launch(): ClaudeLaunch {
+    return {
+      command: this.command,
+      sessionId: this.sessionId,
+      model: this.model,
+      effort: this.effort,
+      permissionMode: this.permissionMode,
+      pluginDirs: this.pluginDirs,
+      allowedTools: this.allowedTools,
+    };
+  }
+
+  private assertPermissionMode(reported: string | null): void {
+    const requested = this.permissionMode;
+    if (requested === undefined || reported === requested) return;
+    throw new ClaudeProcessError(
+      reported === null
+        ? `the Claude CLI did not report a permission mode for the requested ${requested}`
+        : `the Claude CLI started in permission mode ${reported} instead of the requested ${requested}`,
     );
-    const args = [
-      ...this.command,
-      "--print",
-      "--input-format",
-      "stream-json",
-      "--output-format",
-      "stream-json",
-      "--verbose",
-      // Nothing but what this adapter passes is loaded: no host MCP servers.
-      "--strict-mcp-config",
-      "--mcp-config",
-      JSON.stringify(config),
-      "--permission-prompts",
-      "host",
-      "--permission-prompt-tool",
-      `mcp__band__${CLAUDE_PERMISSION_TOOL}`,
-      // No user, project or local settings, commands, plugins or hooks.
-      "--setting-sources",
-      NO_SETTING_SOURCES,
-    ];
-    if (this.sessionId) {
-      args.push("--resume", this.sessionId);
-    }
-    if (this.model) {
-      args.push("--model", this.model);
-    }
-    if (this.effort) {
-      args.push("--effort", this.effort);
-    }
-    if (this.permissionMode) {
-      args.push("--permission-mode", this.permissionMode);
-    }
-    for (const dir of this.pluginDirs) {
-      args.push("--plugin-dir", dir);
-    }
-    // Band's own tools are pre-approved from the list the backend registered, so
-    // they run without a prompt and the permission callback sees only native tools
-    // and other servers'. The host's list is appended, never a substitute.
-    const approved = [...backend.allowedTools, ...this.allowedTools];
-    if (approved.length > 0) {
-      args.push("--allowedTools", ...approved);
-    }
-    args.push("--disallowedTools", ...DENIED_CLAUDE_CLI_TOOLS);
-    return args;
   }
 
   /** The callback the CLI asks when a tool use needs approval, on Band's server. */
@@ -985,29 +741,6 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     }
   }
 
-  private bind(generation: Generation, turn: ActiveTurn): void {
-    if (generation.bound) {
-      throw new ClaudeProcessError("a Claude process serves one turn; this generation was already bound");
-    }
-    generation.bound = true;
-    generation.tools = turn.tools;
-  }
-
-  /** Closes the generation's Band access; later calls are refused whatever asks for them. */
-  private revoke(generation: Generation, reason: ClaudePermissionEndReason): void {
-    generation.revoked = true;
-    generation.endReason = reason;
-    if (!generation.startAbort.signal.aborted) generation.startAbort.abort(reason);
-  }
-
-  private endPermissions(generation: Generation, reason: ClaudePermissionEndReason): void {
-    generation.endReason = reason;
-    if (!generation.startAbort.signal.aborted) generation.startAbort.abort(reason);
-    for (const controller of generation.permissions) {
-      if (!controller.signal.aborted) controller.abort(reason);
-    }
-  }
-
   /**
    * Ends the generation's access and takes its process down, reporting a drain
    * that had to be forced. Every caller waits on the same teardown: the room's
@@ -1027,8 +760,8 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
    * retirement cannot report success while the process is still draining.
    */
   private retire(generation: Generation, reason: ClaudePermissionEndReason): Promise<void> {
-    this.revoke(generation, reason);
-    this.endPermissions(generation, reason);
+    revoke(generation, reason);
+    endPermissions(generation, reason);
     return this.close(generation);
   }
 
@@ -1036,7 +769,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     // Revocation is immediate, and never waits on the drain; the generation stops
     // being the room's live one only once its process is really gone, so a second
     // caller finds it and joins this teardown instead of declaring it finished.
-    this.revoke(generation, generation.endReason);
+    revoke(generation, generation.endReason);
     try {
       await this.drainGeneration(generation);
     } finally {
@@ -1071,109 +804,19 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     }
   }
 
-  private observeEvent(turn: ActiveTurn, generation: Generation, event: ClaudeEvent): void {
-    switch (event.type) {
-      case "system_init":
-        // A room with no session yet takes the one the CLI named. A resumed turn
-        // must not quietly move the room to another session: leaving the id as
-        // held lets the turn's terminal check compare them and report the resume
-        // as failed.
-        if (this.sessionId === null) {
-          this.sessionId = event.init.sessionId;
-        }
-        return;
-      case "text":
-        if (event.text.trim()) turn.texts.push(event.text);
-        this.observer({ type: "message", roomId: this.roomId, text: event.text });
-        return;
-      case "reasoning":
-        // Streamed to the host only. What the CLI puts in a reply is text.
-        this.observer({ type: "thought", roomId: this.roomId, text: event.text });
-        return;
-      case "tool_use":
-        return this.startTool(turn, generation, event);
-      case "tool_result":
-        return this.endTool(turn, event);
-      case "notice":
-        // The CLI speaking for the host (an interrupted tool use); never a reply.
-        this.logger.debug("claude_cli.notice", { roomId: this.roomId, text: event.text });
-        return;
+  private observeEvent(turn: ActiveTurn, event: ClaudeEvent): void {
+    if (event.type === "system_init") {
+      // A room with no session yet takes the one the CLI named. A resumed turn
+      // must not quietly move the room to another session: leaving the id as
+      // held lets the turn's terminal check compare them and report the resume
+      // as failed.
+      if (this.sessionId === null) {
+        this.sessionId = event.init.sessionId;
+      }
+      return;
     }
+    observeTurnEvent(turn, event, this.turnEvents);
   }
-
-  /**
-   * Every tool call is reported, Band's own included, under the CLI's tool name:
-   * the host tells a Band tool from a local one, and its activity view tracks the
-   * tool-call IDs through these events. Only the CLI's own tools hold the room's
-   * working state, which is what `localToolNames` separates.
-   */
-  private isLocallyExecuted(name: string): boolean {
-    return name.startsWith(`mcp__${MCP_SERVER_NAME}__`) || this.localToolNames.has(name);
-  }
-
-  private startTool(turn: ActiveTurn, generation: Generation, event: Extract<ClaudeEvent, { type: "tool_use" }>): void {
-    if (turn.calls.has(event.id)) return;
-    turn.calls.set(event.id, event.name);
-    this.observer({ type: "tool.call", roomId: this.roomId, toolCallId: event.id, name: event.name, input: event.input });
-    this.post(turn, event.name, "tool_call", {
-      tool_call_id: event.id,
-      raw_input: redacted(event.input),
-      status: "in_progress",
-    });
-    if (this.isLocallyExecuted(event.name)) return;
-    turn.native.tool(event.id, event.name);
-  }
-
-  private endTool(turn: ActiveTurn, event: Extract<ClaudeEvent, { type: "tool_result" }>): void {
-    const name = turn.calls.get(event.toolUseId);
-    if (name === undefined) return;
-    turn.calls.delete(event.toolUseId);
-    const status = event.isError ? "failed" : "completed";
-    const output = textOf(event.content);
-    this.observer({ type: "tool.result", roomId: this.roomId, toolCallId: event.toolUseId, status, output });
-    this.post(turn, redactCredentialText(output), "tool_result", { tool_call_id: event.toolUseId, status });
-    if (this.isLocallyExecuted(name)) return;
-    turn.native.end(event.toolUseId);
-  }
-
-  private post(turn: ActiveTurn, content: string, messageType: "tool_call" | "tool_result", metadata: Record<string, unknown>): void {
-    turn.events.push({ content, messageType, metadata });
-  }
-
-  /** Posts the turn's tool records in the order they happened. */
-  private async postEvents(turn: ActiveTurn): Promise<void> {
-    for (const { content, messageType, metadata } of turn.events.splice(0)) {
-      await turn.tools.sendEvent(content, messageType, metadata);
-    }
-  }
-}
-
-/** A permission request that will not be considered: denied, and flagged to the CLI. */
-function refused(message: string): McpToolResult {
-  return { ...encodePermissionDecision({ behavior: "deny", message }), isError: true };
-}
-
-/**
- * The turn's usage, from the CLI's latest-turn field only. `total_cost_usd` and
- * `modelUsage` accumulate across every resumed turn of the session, so reading
- * them per turn would add the same spend again each time.
- */
-function readUsage(result: ClaudeResultFrame): ClaudeTurnUsage {
-  if (!result.modelUsageSinceLastResult) {
-    return { available: false, byModel: null, reason: "the CLI reported no usage for this turn" };
-  }
-  return { available: true, byModel: result.modelUsageSinceLastResult, reason: null };
-}
-
-function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((block) => {
-      const record = block as Record<string, unknown>;
-      return typeof record?.text === "string" ? record.text : record?.type === "image" ? "[image]" : "";
-    })
-    .join("\n");
 }
 
 /** Keeps a dying process's stderr out of the logs whole, and bounded. */
@@ -1181,38 +824,7 @@ function bounded(value: string, max = 2_000): string {
   return value.length <= max ? value : `${value.slice(0, max)}…`;
 }
 
-/**
- * A copy of `value` for the room: values under credential-shaped keys are
- * withheld and credential-shaped text inside strings is masked.
- */
-function redacted(value: unknown, seen = new WeakSet<object>()): unknown {
-  if (typeof value === "string") return redactCredentialText(value);
-  if (value === null || typeof value !== "object") return value;
-  if (seen.has(value)) return REDACTED_VALUE;
-  seen.add(value);
-  if (Array.isArray(value)) return value.map((entry) => redacted(entry, seen));
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, SENSITIVE_KEY.test(key) ? REDACTED_VALUE : redacted(entry, seen)]));
+/** A permission request that will not be considered: denied, and flagged to the CLI. */
+function refused(message: string): McpToolResult {
+  return { ...encodePermissionDecision({ behavior: "deny", message }), isError: true };
 }
-
-function backendUrl(backend: BandMcpBackend): string {
-  const server = backend.server as { url?: string | null };
-  const url = typeof server?.url === "string" ? server.url : null;
-  if (!url) {
-    throw new ValidationError("the Band MCP backend did not expose a URL");
-  }
-  return url;
-}
-
-/** Rejects a host argument that would override a flag the transport owns. */
-export function validateClaudeArgs(extra: readonly string[] = []): string[] {
-  for (const arg of extra) {
-    const flag = arg.split("=", 1)[0] ?? arg;
-    if ((RESERVED_CLAUDE_FLAGS as readonly string[]).includes(flag)) {
-      throw new ValidationError(`"${flag}" is reserved by the Claude CLI adapter and cannot be passed as a custom argument`);
-    }
-  }
-  return [...extra];
-}
-
-export { encodePermissionDecision };
-export type { ClaudeCliStartConfig };

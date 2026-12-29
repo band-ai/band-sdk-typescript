@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LettaAdapter } from "../../src/adapters/letta/LettaAdapter";
 import type {
   LettaResponse,
-} from "../../src/adapters/letta/LettaAdapter";
+} from "../../src/adapters/letta/client";
 import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { FakeTools } from "../support/fakes/band/fakeTools";
 import { makeMessage } from "../support/utils/messages";

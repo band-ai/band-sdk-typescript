@@ -2,7 +2,7 @@ import type {
   LettaClientLike,
   LettaMessageCreateParams,
   LettaResponse,
-} from "../../../src/adapters/letta/LettaAdapter";
+} from "../../../src/adapters/letta/client";
 
 /** Records Letta agent.create params for example contract tests. */
 export class RecordingLettaClient implements LettaClientLike {
