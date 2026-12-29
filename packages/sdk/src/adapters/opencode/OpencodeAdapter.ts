@@ -752,7 +752,7 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
       }
       if (turn.sessionError !== null) {
         // OpenCode's own session.error ends the turn the same way
-        // session.idle does (see the event handler), so this is only
+        // session.idle does (see applyTurnEvent), so this is only
         // reachable here, not via the timeout branch below — handle it as
         // its own terminal failure rather than falling into the success path.
         await this.handleSessionError(roomState, turn, turn.sessionError);

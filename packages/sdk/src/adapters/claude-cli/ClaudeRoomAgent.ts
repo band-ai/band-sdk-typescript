@@ -49,6 +49,7 @@ const INTERRUPT_ACK_TIMEOUT_MS = 10_000;
 
 /** How long a closed generation's Band server may take to stop before the room moves on. */
 const BACKEND_STOP_TIMEOUT_MS = 1_000;
+
 class ClaudeTurnCancelledError extends Error {}
 
 class ClaudeTurnTimeoutError extends Error {}

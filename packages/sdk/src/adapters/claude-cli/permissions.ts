@@ -13,7 +13,7 @@ import {
   type ClaudePermissionRequest,
 } from "./protocol";
 
-/** The room a permission request is answered for. */
+/** What answering a permission request needs from its room. */
 export interface PermissionHost {
   roomId: string;
   /** Asks the host; without it every request is declined. */

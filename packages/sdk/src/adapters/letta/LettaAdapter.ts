@@ -552,7 +552,7 @@ export class LettaAdapter extends SimpleAdapter<
   }
 
   // -----------------------------------------------------------------------
-  // Per-call API timeout
+  // Per-call API deadline
   // -----------------------------------------------------------------------
 
   private async timedMessageCreate(
