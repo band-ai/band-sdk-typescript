@@ -364,7 +364,7 @@ export class BandACPServerAdapter extends SimpleAdapter<ACPServerSessionState, M
     text: string,
     pending: PendingACPPrompt,
   ): Promise<void> {
-    const resolved = this.router.resolve(text, this.sessionModeIds.get(sessionId))
+    const resolved = this.router.resolve(text, this.getModeState(sessionId).currentModeId)
     const promptText = this.prependSessionContext(sessionId, resolved.text)
     const participants = await this.bandRest.listChatParticipants(roomId)
     if (pending.outcome) return
