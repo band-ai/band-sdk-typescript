@@ -45,7 +45,7 @@ async function fixture(status: 307 | 308): Promise<{ a: Origin; b: Origin }> {
           }
           const { status: answerStatus, headers } = answer(req.url ?? "/");
           res.writeHead(answerStatus, { "content-type": "application/json", ...headers });
-          res.end('{"id":"posted-1","status":"ok"}');
+          res.end('{"data":{"id":"posted-1","success":true,"recipients":[]}}');
         });
       });
       const origin: Origin = {
@@ -87,14 +87,9 @@ function redirectErrorFetch(origin: Origin): typeof fetch {
   }) as typeof fetch;
 }
 
-/**
- * The two-origin fixture, run through the real generated client with the test's
- * redirect-refusing Fetch on the once port: the redirect is classified, never
- * followed, while the legacy client's Fetch follows it, the double post the
- * keyed contract exists to prevent.
- */
+/** The generated adapter routes both message APIs through its redirect-forbidden client. */
 describe.each([307, 308] as const)("a %i redirect from the post's origin", (status) => {
-  it("posts once on the once port and nowhere else; the legacy port follows the redirect into a second origin", async () => {
+  it("makes one POST per call through both ports and refuses redirected requests", async () => {
     const { a, b } = await fixture(status);
     const legacyClient = new BandClient({ apiKey: API_KEY, baseUrl: a.origin, maxRetries: 0 });
     const onceClient = new BandClient({
@@ -112,21 +107,16 @@ describe.each([307, 308] as const)("a %i redirect from the post's origin", (stat
     expect(a.posts).toBe(1);
     expect(b.posts).toBe(0);
 
-    // The legacy port's Fetch follows the redirect: the same post stands at both origins.
-    await adapter
-      .createChatMessage(ROOM, { content: message.content, mentions: message.mentions })
-      .then(() => undefined)
-      .catch(() => undefined);
+    await expect(adapter.createChatMessage(ROOM, message)).rejects.toBeInstanceOf(DeliveryUnknownError);
     expect(a.posts).toBe(2);
-    expect(b.posts).toBe(1);
+    expect(b.posts).toBe(0);
   });
 
   it("stands the redirected once post unknown in the journal, and a same-id retry reposts nothing", async () => {
     const { a, b } = await fixture(status);
     const dir = tmpRoot();
     const { generation } = await generationIn(dir);
-    // The legacy client stands for the port whose policy follows redirects; the
-    // once port runs through the SDK-controlled client, whose Fetch refuses them.
+    // A separate client handles reads and other operations.
     const legacyClient = new BandClient({ apiKey: API_KEY, baseUrl: a.origin, maxRetries: 0 });
     const onceClient = new BandClient({
       apiKey: API_KEY,
@@ -150,7 +140,7 @@ describe.each([307, 308] as const)("a %i redirect from the post's origin", (stat
         }),
       });
 
-    // The first call's post redirects out of its origin: the attempt fails raw, the operation stands unknown.
+    // The refused redirect leaves the operation uncertain.
     await expect(run()).rejects.toBeInstanceOf(DeliveryUnknownError);
     expect(a.posts).toBe(1);
     expect(b.posts).toBe(0);

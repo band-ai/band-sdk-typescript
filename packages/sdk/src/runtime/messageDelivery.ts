@@ -40,7 +40,7 @@ function isKeyedRefusal(error: unknown): error is Error {
 /** The delivery of the turn whose tool call is running, in that call's async scope. */
 const deliveryScope = new AsyncLocalStorage<MessageDelivery>();
 
-/** The running turn's delivery, so its message posts can be read back; none outside a runtime turn. */
+/** The running turn's delivery scope, when there is a runtime turn. */
 export function currentDelivery(): MessageDelivery | undefined {
   return deliveryScope.getStore();
 }
@@ -163,7 +163,9 @@ function coalesceSendMessage(
       );
     },
     sendMessage: (content, mentions, options) =>
-      carriesOperationIdOption(options) ? sendMessage(content, mentions, options) : admit(content, mentions, () => sendMessage(content, mentions), "send").then((result) => {
+      carriesOperationIdOption(options) || options?.idempotencyKey !== undefined || options?.priorUnknown
+        ? sendMessage(content, mentions, options)
+        : admit(content, mentions, () => sendMessage(content, mentions), "send").then((result) => {
         // A joined tool-door call resolves its failure; a reply must never take it for a post.
         if (isDeliveryUnknownOutput(result)) {
           throw new DeliveryUnknownError(result, deliveryUnknownPublicationId(result));

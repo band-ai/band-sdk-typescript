@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { A2AGatewayAdapter } from "../src/adapters/a2a-gateway/A2AGatewayAdapter";
+import { DeliveryUnknownError } from "../src/core/deliveryFailedError";
 import type {
   GatewayRequest,
   GatewayServerFactory,
@@ -937,10 +938,15 @@ describe("A2AGatewayAdapter", () => {
     expect(failure).toMatchObject({ provider: "a2a-gateway", code: "timeout" });
   });
 
-  it("reports structured failure metadata when routing the request into Band fails", async () => {
+  it.each([
+    { error: new Error("Authorization: Bearer sk-realsecret failed to post"), code: "Error" },
+    { error: new DeliveryUnknownError(new Error("Lost the response")), code: "delivery_unknown" },
+  ])("preserves $code in failure metadata when routing the request into Band", async ({ error, code }) => {
     const rest = new FakeRestApi();
+    let attempts = 0;
     rest.createChatMessage = async () => {
-      throw new Error("Authorization: Bearer sk-realsecret failed to post");
+      attempts += 1;
+      throw error;
     };
 
     let onRequest: ((request: GatewayRequest) => AsyncIterable<unknown>) | null = null;
@@ -978,8 +984,9 @@ describe("A2AGatewayAdapter", () => {
     const text = finalEvent.value?.status?.message?.parts?.[0]?.text as string;
     expect(text).not.toContain("sk-realsecret");
     const failure = getFailureMetadata(finalEvent.value);
-    expect(failure).toMatchObject({ provider: "a2a-gateway" });
+    expect(failure).toMatchObject({ provider: "a2a-gateway", code });
     expect(String(failure?.message)).not.toContain("sk-realsecret");
+    expect(attempts).toBe(1);
   });
 
   it("redacts a room's own error content before relaying it to the external A2A client", async () => {

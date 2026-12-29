@@ -1,6 +1,7 @@
 import { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { FAILURE_METADATA_KEY } from "../../contracts/protocols";
+import { DeliveryUnknownError } from "../../core/deliveryFailedError";
 import { asOptionalRecord, asString } from "../shared/coercion";
 import { redactCredentialText } from "../../core/sensitiveTerms";
 
@@ -21,11 +22,13 @@ export function buildGatewayFailureMetadata(
   code?: string,
   message: string = sanitizeGatewayErrorMessage(error),
 ): Record<string, unknown> {
+  const failureCode = error instanceof DeliveryUnknownError ? error.kind
+    : error instanceof Error ? error.name : "UnknownError";
   return {
     [FAILURE_METADATA_KEY]: new AgentFailure(
       PROVIDER,
       message,
-      code ?? (error instanceof Error ? error.name : "UnknownError"),
+      code ?? failureCode,
     ).toObject(),
   };
 }

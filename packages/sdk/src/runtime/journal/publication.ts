@@ -197,7 +197,7 @@ export class PublicationEngine {
         error,
       });
     }
-    throw new DeliveryUnknownError(error, publicationId);
+    throw new DeliveryUnknownError(error, publicationId, undefined, error instanceof DeliveryUnknownError ? error.idempotencyKey : undefined);
   }
 
   /**
@@ -416,7 +416,7 @@ export class PublicationEngine {
         ...errorClassOf(error),
       });
     }
-    throw new DeliveryUnknownError(cause, operationId, UNKNOWN_OPERATION_MESSAGES[kind]);
+    throw new DeliveryUnknownError(cause, operationId, UNKNOWN_OPERATION_MESSAGES[kind], error instanceof DeliveryUnknownError ? error.idempotencyKey : undefined);
   }
 
   /**

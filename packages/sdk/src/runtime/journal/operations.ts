@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { classifyFailedAttempt } from "../../client/rest/messageDelivery";
 import type { MentionReference } from "../../contracts/dtos";
 import { isToolExecutorError } from "../../contracts/protocols";
 import { DeliveryFailedError, unknownDeliveryText } from "../../core/deliveryFailedError";
@@ -56,7 +55,7 @@ const OPERATION_UNSUPPORTED_MESSAGES = {
   "no-inbound":
     "The operation id is accepted, but this turn answers no inbound message the operation could settle (a synthetic turn, such as a contact hub event), so it is refused before any post.",
   "no-once-transport":
-    "The operation id is accepted, but this room's transport cannot make a single-attempt, redirect-forbidden post, so the operation is refused before any post rather than delivered over the retrying legacy path.",
+    "The operation id is accepted, but this room's transport cannot make a single-attempt, redirect-forbidden post, so the operation is refused before any post.",
   "invalid-input":
     "The call is missing a field the operation's record needs (a send's content or a mention), so it is refused before any record or post: the operation id was not the problem, the call is not one the journal can stand.",
 } as const satisfies Record<OperationUnsupportedIssue, string>;
@@ -182,13 +181,9 @@ export function publicRefusalText(value: unknown): string {
   return "the post was refused before it reached Band";
 }
 
-/**
- * A failed post that provably committed nothing and is no refusal of the post
- * itself: a 408/429 from infrastructure in front of Band, or Band's answer for
- * a room it stopped the agent in, which a play lifts.
- */
+/** A stopped room refused the send before committing it. */
 export function committedNothing(error: unknown): boolean {
-  return error instanceof RoomExecutionStoppedError || classifyFailedAttempt(error) === "notCommitted";
+  return error instanceof RoomExecutionStoppedError;
 }
 
 /**

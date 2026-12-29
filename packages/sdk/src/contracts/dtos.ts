@@ -15,6 +15,8 @@ export interface MetadataMap {
 export interface ToolOperationResult {
   ok?: boolean;
   status?: string;
+  /** Present when a message endpoint acknowledged the exact caller-supplied key. */
+  idempotency?: { key: string; replayed: boolean };
   [key: string]: unknown;
 }
 

@@ -254,7 +254,7 @@ describe("FernRestAdapter coverage", () => {
     );
   });
 
-  it("calls createChatMessage once with maxRetries: 0, so message delivery sees and owns every attempt", async () => {
+  it("calls createChatMessage once with maxRetries: 0", async () => {
     const createChatMessage = vi.fn().mockResolvedValueOnce({ data: { ok: true, id: "msg-1" } });
     const adapter = new FernRestAdapter({
       chatMessages: {
@@ -277,7 +277,7 @@ describe("FernRestAdapter coverage", () => {
   });
 
   it("falls back from createChatEvent to createChatMessage when the event endpoint is unavailable", async () => {
-    const createMyChatMessage = vi.fn(async () => ({ data: { ok: true } }));
+    const createMyChatMessage = vi.fn(async () => ({ data: { ok: true, id: "event-1" } }));
     const adapter = new FernRestAdapter({
       myChatMessages: {
         createMyChatMessage,
@@ -287,7 +287,7 @@ describe("FernRestAdapter coverage", () => {
     await expect(adapter.createChatEvent("room-1", {
       content: "hello",
       messageType: "task",
-    })).resolves.toEqual({ ok: true });
+    })).resolves.toEqual({ ok: true, id: "event-1" });
     expect(createMyChatMessage).toHaveBeenCalledOnce();
   });
 

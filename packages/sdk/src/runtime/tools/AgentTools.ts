@@ -10,7 +10,7 @@ import { mentionLabel, normalizeMentionHandle, toParticipantRecord, toParticipan
 import type { AgentToolsRestApi } from "../../client/rest/types";
 import { fetchContextPage, listAllPeers, readRoomHistoryPage } from "../../client/rest/pagination";
 import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
-import { servesOncePost } from "../../client/rest/messageDelivery";
+import { assertFreshSend, servesOncePost } from "../../client/rest/messageDelivery";
 import { assertCapability } from "../../contracts/capabilities";
 import { assertChatEventType, CHAT_EVENT_TYPES } from "../../contracts/chatEvents";
 import type {
@@ -212,17 +212,17 @@ export class AgentTools implements AgentToolsProtocol {
    * reserve or join, conflict) before roster resolution runs, the single
    * attempt posts through the once port against the room's bound endpoint,
    * and the settled result is what this call — or its retry — returns. The
-   * call's receipt is attributed to the turn's delivery context before any
-   * legacy send or read-back can claim it.
+   * call's receipt is attributed to the turn's delivery context.
    */
   private async postKeyedSend(
     content: string,
     mentions: MentionInput,
     operationId: unknown,
+    idempotencyKey?: string,
   ): Promise<ToolOperationResult> {
     // A keyed operation's record stands on its inputs: a call missing a field
     // the schema requires is refused before any record or post, like a
-    // schema-invalid call, never delivered over the retrying legacy path.
+    // schema-invalid call.
     if (typeof content !== "string" || content.length === 0 || mentions.length === 0) {
       throw new OperationUnsupportedError("invalid-input");
     }
@@ -231,6 +231,7 @@ export class AgentTools implements AgentToolsProtocol {
     if (once === undefined) {
       throw new OperationUnsupportedError("no-once-transport");
     }
+    const stopped = currentTurn()?.stopped;
     const result = await publication.publishOperation({
       operationId,
       kind: "send",
@@ -245,10 +246,14 @@ export class AgentTools implements AgentToolsProtocol {
         const recipients = mentionInputsAsStrings(resolvedMentions).filter((id) => id.length > 0);
         return {
           recipients,
-          post: async () => once(this.roomId, { content, mentions: resolvedMentions }),
+          post: async () => once(
+            this.roomId,
+            { content, mentions: resolvedMentions },
+            idempotencyKey === undefined && stopped === undefined ? undefined : { idempotencyKey, abortSignal: stopped },
+          ),
         };
       },
-      stopped: currentTurn()?.stopped,
+      stopped,
     });
     const receiptId = receiptIdOf(result);
     if (receiptId !== undefined) currentDelivery()?.attributed.add(receiptId);
@@ -261,9 +266,13 @@ export class AgentTools implements AgentToolsProtocol {
     kind: "reply" | "notice",
     options?: SendMessageOptions,
   ): Promise<ToolOperationResult> {
-    // Only a reply carries options: a notice posts unkeyed.
+    const idempotencyKey = options?.idempotencyKey;
+    assertFreshSend(options?.priorUnknown, idempotencyKey);
     if (options !== undefined && carriesOperationIdOption(options)) {
-      return this.postKeyedSend(content, mentions, options.operationId);
+      if (idempotencyKey !== undefined && idempotencyKey !== options.operationId) {
+        throw new ValidationError("Use the same UUIDv4 for operationId and idempotencyKey");
+      }
+      return this.postKeyedSend(content, mentions, options.operationId, idempotencyKey);
     }
     const messageId = kind === "reply" && this.publication ? this.publicationInboundId() : undefined;
     // Resolved before the post: a failed participants lookup is no post attempt, so it never stands a reply unknown.
@@ -276,7 +285,7 @@ export class AgentTools implements AgentToolsProtocol {
           content,
           mentions: resolvedMentions,
         },
-        delivery ? { delivery } : undefined,
+        delivery || idempotencyKey !== undefined ? { delivery, idempotencyKey } : undefined,
       );
     };
 
@@ -295,8 +304,6 @@ export class AgentTools implements AgentToolsProtocol {
   ): Promise<ToolOperationResult> {
     assertChatEventType(messageType);
     try {
-      // No options 3rd arg: forwarding DEFAULT_REQUEST_OPTIONS here would override
-      // FernRestAdapter's own MESSAGE_SEND_MAX_RETRIES cap.
       return await this.rest.createChatEvent(
         this.roomId,
         {

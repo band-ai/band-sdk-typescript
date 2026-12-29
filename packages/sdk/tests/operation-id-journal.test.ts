@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ToolOperationResult } from "../src/contracts/dtos";
 import { DeliveryFailedError, DeliveryUnknownError } from "../src/core/deliveryFailedError";
+import { RoomExecutionStoppedError } from "../src/core/errors";
+import { scopeTurnTools } from "../src/core/turnScope";
+import type { ChatMessageInput, MessagePostOptions } from "../src/client/rest/types";
 import type { OperationCheck } from "../src/runtime/journal/RoomJournal";
 import {
   OperationConflictError,
@@ -457,54 +460,50 @@ describe("a keyed send's outcomes", () => {
     expect(await recordTypes(roomFile(dir))).toEqual(["op.reserved", "op.recipients", "op.settled", "turn.done"]);
   });
 
-  it("releases a send answered 429: the call fails, and a same-id retry posts exactly once", async () => {
+  it.each([408, 429])("keeps a send answered %i unknown across a journal restart", async (statusCode) => {
     const dir = tmpRoot();
     const { generation } = await generationIn(dir);
-    const engine = engineFor(generation);
     const posted: string[] = [];
-    const answers = [
-      () => {
-        throw new BandError({ statusCode: 429, body: { error: { code: "rate_limited", message: "slow down", request_id: "req-429" } } });
-      },
-      () => {
-        posted.push("hello");
-        return { id: "posted-1" };
-      },
-    ];
-    const send = (messageId: string) =>
+    const send = (engine: ReturnType<typeof engineFor>, post: () => Promise<ToolOperationResult>) =>
       engine.publishOperation({
         operationId: ID,
         kind: "send",
         content: "hello",
-        messageId,
-        prepare: sendPreparation(async () => answers.shift()!()),
+        messageId: "msg-1",
+        prepare: sendPreparation(post),
       });
-    await expect(send("msg-1")).rejects.toMatchObject({ name: "DeliveryFailedError", message: "the platform refused the post (HTTP 429)" });
-    // 408/429 come only from infrastructure in front of Band: nothing committed, so the id is not burned.
-    expect((await openRoom(generation, ROOM)).operation(ID)).toMatchObject({ outcome: "pending", recipients: undefined });
-    expect(await send("msg-1")).toMatchObject({ id: "posted-1" });
-    expect(await send("msg-1")).toMatchObject({ id: "posted-1" });
-    expect(posted).toEqual(["hello"]);
+    await expect(send(engineFor(generation), async () => {
+      posted.push("hello");
+      throw new BandError({ statusCode, body: { error: { code: "interrupted" } } });
+    })).rejects.toBeInstanceOf(DeliveryUnknownError);
     await generation.close();
-    expect(await recordTypes(roomFile(dir))).toEqual(["op.reserved", "op.recipients", "op.released", "op.recipients", "op.settled", "turn.done", "turn.done"]);
+
+    const { generation: reopened } = await generationIn(dir);
+    await expect(send(engineFor(reopened), async () => {
+      posted.push("second attempt");
+      throw bandRefused();
+    })).rejects.toBeInstanceOf(DeliveryUnknownError);
+    expect(posted).toEqual(["hello"]);
+    expect((await openRoom(reopened, ROOM)).operation(ID)?.outcome).toBe("unknown");
+    await reopened.close();
   });
 
   it("keeps a call re-admitted behind a release in flight: a later same-id call joins it once the released call ends", async () => {
     const { generation } = await generationIn(tmpRoot());
     const engine = engineFor(generation);
-    const rateLimited = () => {
-      throw new BandError({ statusCode: 429, body: { error: { code: "rate_limited", message: "slow down", request_id: "req-429" } } });
+    const stoppedRoom = () => {
+      throw new RoomExecutionStoppedError(ROOM);
     };
     const send = (messageId: string, post: () => Promise<unknown>) =>
       engine.publishOperation({ operationId: ID, kind: "send", content: "hello", messageId, prepare: sendPreparation(post) });
     const releaseHeld = await holdJournalAppend((line) => line.includes('"op.released"'));
-    const released = send("msg-1", async () => rateLimited()).catch((error: unknown) => error);
+    const released = send("msg-1", async () => stoppedRoom()).catch((error: unknown) => error);
     await releaseHeld.entered;
     // Queued behind the release's write: the release re-admits it as the operation's new owner.
     const readmittedPost = heldPost();
     const readmitted = send("msg-2", readmittedPost.post);
     releaseHeld.release();
-    expect(await released).toMatchObject({ message: "the platform refused the post (HTTP 429)" });
+    expect(await released).toMatchObject({ message: "the post was refused by the transport: RoomExecutionStoppedError" });
     await readmittedPost.started;
     const joiner = send("msg-3", async () => {
       throw new Error("a joiner must never run its own post");
@@ -1046,6 +1045,43 @@ describe("the operation index a restarted file rebuilds", () => {
 });
 
 describe("a keyed refusal through the tool door", () => {
+  it("passes the turn stop to a journaled post and preserves its unknown result", async () => {
+    const { generation } = await generationIn(tmpRoot());
+    const stop = new AbortController();
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const post = vi.fn(async (_room: string, _message: ChatMessageInput, options?: MessagePostOptions) => {
+      const signal = options?.abortSignal;
+      started.resolve(signal);
+      if (!signal) throw new Error("Missing send cancellation");
+      return new Promise<ToolOperationResult>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
+    const rest = {
+      listChatParticipants: async () => [{ id: "user-1", name: "Owner", type: "User", handle: "owner" }],
+      createChatMessageOnce: post,
+      hasOnceCapability: () => true,
+    } as never;
+    const tools = new AgentTools({ roomId: ROOM, rest, publication: engineFor(generation), inboundMessageId: () => "msg-1" });
+    const scoped = scopeTurnTools(tools, { inbound: "msg-1", stopped: stop.signal });
+    try {
+      const result = scoped.sendMessage("hello", ["@owner"], { operationId: ID }).catch((error: unknown) => error);
+      expect(await started.promise).toBe(stop.signal);
+      stop.abort();
+
+      expect(await result).toMatchObject({ kind: "delivery_unknown" });
+      const room = await openRoom(generation, ROOM);
+      expect(room.operation(ID)?.outcome).toBe("unknown");
+      await expect(tools.sendMessage("hello", ["@owner"], { operationId: ID })).rejects.toMatchObject({
+        kind: "delivery_unknown",
+      });
+      expect(post).toHaveBeenCalledOnce();
+    } finally {
+      stop.abort();
+      await generation.close();
+    }
+  });
+
   it("answers a keyed refusal, its replay, and a conflict as routine refusals, never logged as unexpected", async () => {
     const { generation } = await generationIn(tmpRoot());
     const logger = makeLoggerSpy();
@@ -1167,11 +1203,11 @@ describe("a keyed operation whose own records fail to land", () => {
         content: "hello",
         messageId,
         prepare: sendPreparation(async () => {
-          throw new BandError({ statusCode: 429, body: { error: { code: "rate_limited", message: "slow down", request_id: "req-429" } } });
+          throw new RoomExecutionStoppedError(ROOM);
         }),
       });
-    await expect(send("msg-1")).rejects.toMatchObject({ message: "the platform refused the post (HTTP 429)" });
-    await expect(send("msg-1")).rejects.toMatchObject({ message: "the platform refused the post (HTTP 429)" });
+    await expect(send("msg-1")).rejects.toMatchObject({ message: "the post was refused by the transport: RoomExecutionStoppedError" });
+    await expect(send("msg-1")).rejects.toMatchObject({ message: "the post was refused by the transport: RoomExecutionStoppedError" });
     await generation.close();
     expect(await recordTypes(roomFile(dir))).toEqual(["op.reserved", "op.recipients", "op.released", "op.recipients", "op.released"]);
 

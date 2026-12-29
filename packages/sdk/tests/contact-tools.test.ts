@@ -191,6 +191,18 @@ describe("ContactCallbackTools", () => {
   });
 
   describe("sendMessage", () => {
+    it("forwards fresh contact send keys and does not dispatch a recovered unknown", async () => {
+      const idempotencyKey = "792a92df-ecb9-43c3-8d27-08af5413cb86";
+      const createChatMessage = vi.fn().mockResolvedValue({ id: "message-1", success: true });
+      const tools = new ContactCallbackTools({ createChat: vi.fn(), createChatMessage } as never, "room-1");
+
+      await expect(tools.sendMessage("hello", undefined, { priorUnknown: true, idempotencyKey }))
+        .rejects.toMatchObject({ kind: "delivery_unknown", idempotencyKey });
+      expect(createChatMessage).not.toHaveBeenCalled();
+      await tools.sendMessage("hello", undefined, { idempotencyKey });
+      expect(createChatMessage).toHaveBeenCalledExactlyOnceWith("room-1", { content: "hello" }, { idempotencyKey });
+    });
+
     it("throws when there is no room context", async () => {
       const tools = new ContactCallbackTools({ createChat: vi.fn(), createChatMessage: vi.fn() } as never, null);
       await expect(tools.sendMessage("hi")).rejects.toThrow(UnsupportedFeatureError);

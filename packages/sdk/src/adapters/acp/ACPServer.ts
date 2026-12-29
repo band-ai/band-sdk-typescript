@@ -26,9 +26,13 @@ import type {
   Stream,
 } from "@agentclientprotocol/sdk";
 
+import { DeliveryUnknownError } from "../../core/deliveryFailedError";
+import { agentFailure } from "../../core/providerFailure";
+import { redactCredentialText } from "../../core/sensitiveTerms";
 import { BandACPServerAdapter, ConcurrentACPPromptError } from "./BandACPServerAdapter";
 import { CursorExtensionHandler } from "./cursorExtensions";
 import type { ACPExtensionHandler } from "./extensions";
+import { ACP_LOCAL_FAILURE_PROVIDER } from "./failure";
 import { acpModule } from "./loader";
 import type { ACPPromptOutcome } from "./types";
 
@@ -278,6 +282,13 @@ export class ACPServer implements Agent {
     try {
       outcome = await this.adapter.handlePrompt(params.sessionId, text)
     } catch (error) {
+      if (error instanceof DeliveryUnknownError) {
+        const acp = await acpModule.get()
+        const failure = agentFailure(
+          ACP_LOCAL_FAILURE_PROVIDER, redactCredentialText(error.message), error.kind,
+        )
+        throw acp.RequestError.internalError(failure.toExtensionData())
+      }
       if (error instanceof ConcurrentACPPromptError) {
         const acp = await acpModule.get()
         throw acp.RequestError.invalidParams(undefined, error.message)

@@ -5,6 +5,7 @@ export type {
   ChatRoom,
   CreateChatRequest,
   FernBandClientLike,
+  MessagePostOptions,
   PaginatedResponse,
   PaginationMetadata,
   PlatformChatMessage,
