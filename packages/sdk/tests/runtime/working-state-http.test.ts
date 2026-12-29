@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FernRestAdapter } from "../../src/client/rest/FernRestAdapter";
 import { RestFacade } from "../../src/client/rest/RestFacade";
 import { BandLink } from "../../src/platform/BandLink";
-import { WorkingStateReporter } from "../../src/runtime/workingState";
+import { WorkingStateReporter } from "../../src/runtime/turns/workingState";
 import { parseSessionConfig } from "../../src/runtime/types";
 import { createDeferred } from "../../src/core/deferred";
 import { FakeTransport } from "../support/fakes/band/fakeTransport";

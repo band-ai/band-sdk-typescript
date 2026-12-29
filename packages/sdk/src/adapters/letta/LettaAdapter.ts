@@ -13,7 +13,7 @@ import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import { DEFAULT_MAX_TOOL_ROUNDS } from "../shared/toolRounds";
 import type { LettaMessages } from "./types";
 import { LettaHistoryConverter } from "./types";
-import { withNativeActivity } from "../../runtime/workingState";
+import { withNativeActivity } from "../../runtime/turns/workingState";
 
 // ---------------------------------------------------------------------------
 // Minimal Letta client surface

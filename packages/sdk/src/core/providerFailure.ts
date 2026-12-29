@@ -15,7 +15,7 @@ export const FAILURE_CODE_TIMEOUT = "timeout";
 /**
  * A provider failure that has already been reported to the room.
  *
- * Thrown, not returned, so the turn still *fails*: `PlatformRuntime` marks a
+ * Thrown, not returned, so the turn still *fails*: the runtime marks a
  * message failed only when `onEvent` throws. Returning here would mark a
  * failed turn `processed`, as if it had been answered.
  *

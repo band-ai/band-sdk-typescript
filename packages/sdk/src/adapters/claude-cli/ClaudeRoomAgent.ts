@@ -12,7 +12,7 @@ import { assertPermissionTimeoutMs, DEFAULT_PERMISSION_TIMEOUT_MS } from "../sha
 import type { McpToolRegistration, McpToolResult } from "../../mcp/registrations";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
-import { trackNativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity } from "../../runtime/turns/workingState";
 import type { McpServer } from "@agentclientprotocol/sdk";
 import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
 import { asErrorMessage } from "../../core/coercion";

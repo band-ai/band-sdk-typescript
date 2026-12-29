@@ -1,6 +1,6 @@
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
-import { ExecutionContext, type ExecutionContextOptions } from "../../src/runtime/ExecutionContext";
+import { ExecutionContext, type ExecutionContextOptions } from "../../src/runtime/rooms/ExecutionContext";
 import { BandLink } from "../../src/platform/BandLink";
 import { ValidationError } from "../../src/core/errors";
 import { MAX_SETTIMEOUT_DELAY_MS, MS_PER_SECOND } from "../../src/core/deadline";

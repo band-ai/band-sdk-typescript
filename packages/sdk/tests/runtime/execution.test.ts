@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SYNTHETIC_CONTACT_EVENTS_SENDER_ID, SYNTHETIC_SENDER_TYPE } from "../../src/contracts/protocols";
 import { RecoverableTurnError, RuntimeStateError } from "../../src/core/errors";
 import type { PlatformEvent } from "../../src/platform/events";
-import { Execution } from "../../src/runtime/Execution";
+import { Execution } from "../../src/runtime/rooms/Execution";
 import { makeLoggerSpy } from "../support/utils/loggerSpy";
-import type { ExecutionState } from "../../src/runtime/ExecutionContext";
+import type { ExecutionState } from "../../src/runtime/rooms/ExecutionContext";
 import { RetryTracker } from "@band-ai/band-sdk-core";
 import { createDeferred } from "../../src/core/deferred";
 

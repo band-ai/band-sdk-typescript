@@ -10,7 +10,7 @@ import type { AdapterToolsProtocol } from "../../../src/contracts/protocols";
 import type { BandMcpBackend } from "../../../src/mcp/backends";
 import { createBandMcpBackend } from "../../../src/mcp/backends";
 import type { BandSdkMcpServer } from "../../../src/mcp/sdk";
-import { ExecutionContext } from "../../../src/runtime/ExecutionContext";
+import { ExecutionContext } from "../../../src/runtime/rooms/ExecutionContext";
 import { PlatformRuntime } from "../../../src/runtime";
 import type { GenericAdapterHandler } from "../../../src/adapters/GenericAdapter";
 import { GenericAdapter } from "../../../src/adapters/GenericAdapter";

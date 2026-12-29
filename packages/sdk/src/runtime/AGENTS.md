@@ -2,6 +2,17 @@
 
 The agent at work: its rooms, turns, tools and lifecycle.
 
+## Layout
+
+| Folder | Holds |
+|---|---|
+| top level | `PlatformRuntime` (start, stop, rooms, control signals) and what the whole agent shares: config (`types.ts`), `lifecycle.ts`, events, contacts, formatting |
+| `rooms/` | which rooms the agent handles (`AgentRuntime`, `RoomPresence`) and one room's queue and context (`Execution`, `ExecutionContext`) |
+| `turns/` | running one turn (`TurnRunner`) and what wraps its tools: working state, message delivery, revocation |
+| `tools/` | the Band tools and their arguments |
+| `journal/` | the turn journal |
+| `prompts/`, `preprocessing/` | system prompts; turning an event into a turn's input |
+
 ## Lifecycle
 
 `Agent`, `PlatformRuntime`, `AgentRuntime`, and `Execution` each keep their lifecycle in **one**
@@ -55,12 +66,12 @@ not_started ─▶ starting ─▶ running ─▶ stopping ─▶ stopped
   masked-success bug in a narrower window.
 - `Execution.enqueue()` after `stop()` rejects with `RuntimeStateError` instead of silently
   queueing into a queue nothing will read.
-- `ExecutionState` in `ExecutionContext.ts` (`"starting" | "idle" | "processing"`) is a *per-turn
+- `ExecutionState` in `rooms/ExecutionContext.ts` (`"starting" | "idle" | "processing"`) is a *per-turn
   activity* indicator, not a lifecycle. Keep the two vocabularies non-overlapping.
 
 ## Band control signals (`agent.control`)
 
-Band pushes `agent.control` (`interrupt`, `stop`, `play`; one room or agent-wide) on the agent control channel, best-effort. The transport hands it to `BandLink.onControl` outside the event stream, validated by Core; `PlatformRuntime` dedupes on `correlation_id`, applies signals in order, and pauses or resumes the room's `Execution` (pause source `"band"`). A stopped turn's message stays `processing` for `/messages/next` to serve again on play; an interrupted one is marked processed. A cut-short turn's tools reject every call that acts (`turnRevocation.ts`), and a turn the adapter cannot cancel holds the room until it ends. Synthetic (contact hub) turns stay queued while paused, and a stopped one is queued again, since Band cannot serve them again. A play always catches a running room up, even one whose stop this run never saw. As in Python, only a running execution takes a play (`AgentRuntime.playRoom`): one that lands during a reset leaves Band's stop recorded, and the room's next execution starts paused and checks `/next` at once. While a room is stopped Band refuses the agent's claims and acknowledgements (204) and posts (403 "execution is stopped"), which `FernRestAdapter` raises as `RoomExecutionStoppedError`, and echoes a working report as not working; `BandLink.onExecutionStopped` reports all three so a missed stop push still pauses the room. Band serves a stopped room nothing from `/next`, so a delivered message, each reconnect and a periodic check (`stoppedResyncSeconds`) probe it to find a missed play. The Python SDK's `runtime/control.py` and `Execution.stop_room`/`resume_room` are the counterpart.
+Band pushes `agent.control` (`interrupt`, `stop`, `play`; one room or agent-wide) on the agent control channel, best-effort. The transport hands it to `BandLink.onControl` outside the event stream, validated by Core; `PlatformRuntime` dedupes on `correlation_id`, applies signals in order, and pauses or resumes the room's `Execution` (pause source `"band"`). A stopped turn's message stays `processing` for `/messages/next` to serve again on play; an interrupted one is marked processed. A cut-short turn's tools reject every call that acts (`turns/turnRevocation.ts`), and a turn the adapter cannot cancel holds the room until it ends. Synthetic (contact hub) turns stay queued while paused, and a stopped one is queued again, since Band cannot serve them again. A play always catches a running room up, even one whose stop this run never saw. As in Python, only a running execution takes a play (`AgentRuntime.playRoom`): one that lands during a reset leaves Band's stop recorded, and the room's next execution starts paused and checks `/next` at once. While a room is stopped Band refuses the agent's claims and acknowledgements (204) and posts (403 "execution is stopped"), which `FernRestAdapter` raises as `RoomExecutionStoppedError`, and echoes a working report as not working; `BandLink.onExecutionStopped` reports all three so a missed stop push still pauses the room. Band serves a stopped room nothing from `/next`, so a delivered message, each reconnect and a periodic check (`stoppedResyncSeconds`) probe it to find a missed play. The Python SDK's `runtime/control.py` and `Execution.stop_room`/`resume_room` are the counterpart.
 
 ## Band tools
 

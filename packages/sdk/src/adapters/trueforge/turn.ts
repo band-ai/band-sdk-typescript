@@ -4,7 +4,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { AdapterToolsProtocol } from "../../contracts/protocols";
 import type { TurnTools } from "../../core/turn";
 import type { McpConnectionClaim, McpConnectionScope } from "../../mcp/connectionScope";
-import { revokedOnStop } from "../../runtime/turnRevocation";
+import { revokedOnStop } from "../../runtime/turns/turnRevocation";
 import type { PlatformMessage } from "../../runtime/types";
 
 /** Set by TrueForge on every MCP request, naming the session that made it. */

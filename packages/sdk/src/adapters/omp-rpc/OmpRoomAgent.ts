@@ -10,7 +10,7 @@ import { relayReply, type TurnTools } from "../../core/turn";
 import { buildSingleContextRegistrations, resolveSingleRoomTools, type McpToolRegistration } from "../../mcp/registrations";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
-import { trackNativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity } from "../../runtime/turns/workingState";
 import { asErrorMessage } from "../../core/coercion";
 import { systemUpdateParts } from "../shared/conversationPrompt";
 import { framedReplay } from "../shared/historyReplay";

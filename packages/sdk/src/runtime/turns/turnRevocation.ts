@@ -1,6 +1,6 @@
-import { NON_ACTING_TOOL_KEYS, type ToolSchemaProvider } from "../contracts/protocols";
-import { RuntimeStateError } from "../core/errors";
-import { guardedTools } from "../core/overrideTools";
+import { NON_ACTING_TOOL_KEYS, type ToolSchemaProvider } from "../../contracts/protocols";
+import { RuntimeStateError } from "../../core/errors";
+import { guardedTools } from "../../core/overrideTools";
 
 /**
  * Tool members that only describe the tools and reach nothing, so a cut-short

@@ -6,7 +6,7 @@ import { SimpleAdapter } from "../../core/simpleAdapter";
 import type { AdapterToolsProtocol } from "../../contracts/protocols";
 import { isFailedToolOutput } from "../../contracts/protocols";
 import { relayReply, type TurnTools } from "../../core/turn";
-import { withNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { withNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import type { MetadataMap, ToolOperationResult } from "../../contracts/dtos";
 import { formatMessageForLlm } from "../../runtime/formatters";
 import { renderSystemPrompt, withMemoryGuidance } from "../../runtime/prompts";

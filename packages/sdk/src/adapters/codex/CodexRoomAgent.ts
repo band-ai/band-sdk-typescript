@@ -2,7 +2,7 @@ import type { ModelReasoningEffort, WebSearchMode } from "@openai/codex-sdk";
 import type { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { SimpleAdapter } from "../../core/simpleAdapter";
-import { withNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { withNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import {
   isStructuredToolFailure,
   isToolExecutorError,
