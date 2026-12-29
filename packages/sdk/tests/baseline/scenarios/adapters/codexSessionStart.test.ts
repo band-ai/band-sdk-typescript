@@ -15,7 +15,8 @@ import { assertRunnable, RECALL, REHYDRATE_PROMPT, REHYDRATION_SCENARIO_TIMEOUT_
 import { takeTurn } from "../samples/turns";
 
 const SCENARIO = scenarioId(CATEGORY.adapters, "codexSessionStart");
-const LOCAL_COMMAND = "/status";
+/** A command the adapter answers itself, and how that answer starts. */
+const STATUS = { command: "/status", answer: "Codex status" };
 
 describe(SCENARIO, () => {
   it(ADAPTER.codex, async () => {
@@ -33,7 +34,8 @@ describe(SCENARIO, () => {
     }
 
     await using _restarted = await cell.runAs(identity);
-    await takeTurn(room, identity, LOCAL_COMMAND);
+    await takeTurn(room, identity, STATUS.command);
+    assertReplyContains(await observeRoom(room).untilReply(identity), STATUS.answer);
     const recall = await Rooms.sendMention(room, identity, RECALL);
     assertReplyContains(await observeRoom(room).untilReply(identity, { after: recall }), note);
   }, REHYDRATION_SCENARIO_TIMEOUT_MS);

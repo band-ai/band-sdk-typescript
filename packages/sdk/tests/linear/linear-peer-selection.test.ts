@@ -17,7 +17,7 @@ const PEERS = [
   peer("acme/frontend", "Frontend developer"),
   peer("acme/planner", "Planning"),
   peer("acme/reviewer", "Code review"),
-  peer("acme/host", "Planner and engineer"),
+  peer("acme/host", "Planner, implementation engineer, frontend build"),
 ];
 
 /** The handles suggested to the host agent when Band lists `peers`. */

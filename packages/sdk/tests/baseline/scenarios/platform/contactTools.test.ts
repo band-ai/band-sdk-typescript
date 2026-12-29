@@ -1,4 +1,4 @@
-/** The contact tools against Band: two agents become contacts and stop being contacts, using only the tools a model gets. */
+/** The contact tools against Band: two agents become contacts, then stop being contacts. */
 import { describe, expect, it } from "vitest";
 
 import { AgentTools } from "../../../../src/runtime/tools/AgentTools";
@@ -41,6 +41,6 @@ describe(SCENARIO, () => {
     expect(await asking.contactIds()).toEqual([]);
     expect(await approving.contactIds()).toEqual([]);
 
-    expect(await asking.call("band_add_contact", { handle: "@nobody/does-not-exist" })).toMatchObject({ ok: false });
+    expect(await asking.call("band_add_contact", { handle: "@nobody/does-not-exist" })).toMatchObject({ ok: false, message: expect.stringMatching(/not.found/i) });
   });
 });

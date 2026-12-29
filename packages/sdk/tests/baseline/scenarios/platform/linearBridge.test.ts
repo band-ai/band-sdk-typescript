@@ -1,6 +1,6 @@
 /**
  * The Linear bridge against real Band rooms, with a stand-in for Linear: the
- * webhook payloads are built here and Linear's API records what it was told.
+ * webhook payloads are built here, and Linear's API accepts every call.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -13,12 +13,13 @@ import {
   handleAgentSessionEvent,
   type HandleAgentSessionEventInput,
 } from "../../../../src/linear";
+import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from "../../../../src/core/errors";
 import { LIVE_EVENT_TIMEOUT_MS } from "../../../integration/support/liveHarness";
 import { tmpRoot } from "../../../support/utils/tempWorkspace";
 import { Agents, type AgentIdentity } from "../../toolkit/agents";
 import { history, MESSAGE_TYPE } from "../../toolkit/observeMessages";
 import { CATEGORY, scenarioId } from "../../toolkit/registry";
-import { CreatedRoom } from "../../toolkit/rooms";
+import { Rooms, type CreatedRoom } from "../../toolkit/rooms";
 
 const SCENARIO = scenarioId(CATEGORY.platform, "linearBridge");
 
@@ -37,11 +38,8 @@ const linearClient = {
 /** Band deletes a room in the background. */
 const DELETION_WAIT = { interval: 500, timeout: LIVE_EVENT_TIMEOUT_MS };
 
-let clock = Date.now();
-
 function event(action: string, sessionId: string, issueId: string): Payload {
-  // Each event is later than the last, as Linear's are: the bridge drops a repeated one.
-  const at = new Date(clock += 1_000);
+  const at = new Date();
   return {
     action, type: "AgentSessionEvent", appUserId: "app-user", createdAt: at, oauthClientId: "oauth-client",
     organizationId: "org", webhookId: "webhook", webhookTimestamp: at.getTime(), promptContext: `Handle ${sessionId}`,
@@ -58,6 +56,15 @@ function event(action: string, sessionId: string, issueId: string): Payload {
 
 /** The bridge running as `host`, for one issue. */
 function bridgeFor(host: AgentIdentity) {
+  // The rooms the bridge creates belong to this test, so they are deleted with it.
+  const rooms = new Map<string, CreatedRoom>();
+  const bandRest = Object.assign(Object.create(host.rest) as typeof host.rest, {
+    createChat: async () => {
+      const room = await Rooms.createAs(host);
+      rooms.set(room.id, room);
+      return room;
+    },
+  });
   const issueId = `issue-${randomUUID()}`;
   const store = createSqliteSessionRoomStore(join(tmpRoot(), "sessions.db"));
   const runtime = createLinearBridgeRuntime();
@@ -65,13 +72,14 @@ function bridgeFor(host: AgentIdentity) {
     send: (action: string, sessionId: string) => handleAgentSessionEvent({
       payload: event(action, sessionId, issueId),
       config: { linearAccessToken: "unused", linearWebhookSecret: "unused", roomStrategy: "issue" },
-      deps: { bandRest: host.rest, linearClient, store },
+      deps: { bandRest, linearClient, store },
     }, { runtime }),
     session: async (sessionId: string) => {
       const record = await store.getBySessionId(sessionId);
       if (!record) throw new Error(`the bridge stored no session ${sessionId}`);
       return record;
     },
+    deleteRoom: async (roomId: string) => { await rooms.get(roomId)?.[Symbol.asyncDispose](); },
     [Symbol.asyncDispose]: async () => { await store.close?.(); },
   };
 }
@@ -82,22 +90,30 @@ async function toldIn(roomId: string): Promise<unknown[]> {
     .map(({ metadata }) => [metadata.linear_session_id, metadata.linear_event_action]);
 }
 
+/** Whether Band still lets the host into the room; any other failure is worth asking again. */
+async function isRefused(host: AgentIdentity, roomId: string): Promise<boolean> {
+  try {
+    await host.rest.listChatParticipants(roomId);
+    return false;
+  } catch (error) {
+    return hasStatusCode(error, HTTP_NOT_FOUND) || hasStatusCode(error, HTTP_FORBIDDEN);
+  }
+}
+
 describe(SCENARIO, () => {
-  it("shares one room between sessions, replaces a deleted room, and stops at a cancellation", async () => {
+  it("shares one room between sessions, replaces a deleted room, and cancels only the canceled session", async () => {
     await using host = await Agents.provision(SCENARIO, "host");
     await using bridge = bridgeFor(host);
 
     await Promise.all([bridge.send("created", "first"), bridge.send("created", "second")]);
     const { bandRoomId: shared } = await bridge.session("first");
-    await using sharedRoom = new CreatedRoom(shared);
     expect((await bridge.session("second")).bandRoomId).toBe(shared);
     expect(await toldIn(shared)).toEqual(expect.arrayContaining([["first", "created"], ["second", "created"]]));
 
-    await sharedRoom[Symbol.asyncDispose]();
-    await expect.poll(() => host.rest.listChatParticipants(shared).then(() => "open", () => "gone"), DELETION_WAIT).toBe("gone");
+    await bridge.deleteRoom(shared);
+    await expect.poll(() => isRefused(host, shared), DELETION_WAIT).toBe(true);
     await Promise.all([bridge.send("updated", "first"), bridge.send("updated", "second")]);
     const { bandRoomId: replacement } = await bridge.session("first");
-    await using _replacement = new CreatedRoom(replacement);
     expect(replacement).not.toBe(shared);
     expect((await bridge.session("second")).bandRoomId).toBe(replacement);
     expect(await toldIn(replacement)).toEqual(expect.arrayContaining([["first", "updated"], ["second", "updated"]]));
