@@ -74,18 +74,20 @@ export class ACPServer implements Agent {
     }
 
     const acp = await acpModule.get()
-    this.connection = new acp.AgentSideConnection((connection) => {
-      this.adapter.bindConnection(connection)
+    const connection = new acp.AgentSideConnection((bound) => {
+      this.adapter.bindConnection(bound)
       return this
     }, stream)
+    this.connection = connection
 
-    void this.connection.closed.finally(() => {
-      if (this.connection?.signal.aborted) {
-        this.adapter.bindConnection(null)
+    void connection.closed.finally(() => {
+      // A newer connection may already have replaced this one.
+      if (this.connection === connection) {
+        this.adapter.releaseConnection()
       }
     })
 
-    return this.connection
+    return connection
   }
 
   public connectStdio(

@@ -95,6 +95,14 @@ export class BandACPServerAdapter extends SimpleAdapter<ACPServerSessionState, M
     this.connection = connection
   }
 
+  /** The editor left: nobody waits for its prompts, and they must not block its sessions' next ones. */
+  public releaseConnection(): void {
+    this.connection = null
+    for (const [roomId, pending] of this.pendingPrompts) {
+      this.settlePendingPrompt(roomId, pending, { kind: "cancelled" })
+    }
+  }
+
   public getConnection(): AgentSideConnection | null {
     return this.connection
   }
