@@ -304,6 +304,7 @@ export type BandLinkRestApi =
   & ChatListingRestApi
   & ActivityRestApi;
 
+/** Band's REST API. An implementation's errors should carry the response's HTTP status as a numeric `statusCode`; the SDK decides on it, never on the message. */
 export interface RestApi extends BandLinkRestApi {}
 
 export interface FernUserProfile {

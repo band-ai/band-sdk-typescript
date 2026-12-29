@@ -11,6 +11,7 @@ import type {
 import { normalizeOptionalHandle } from "../handles";
 import { postThought, postError } from "../activities";
 import { sendRecoveryActivityIfStale } from "../stale-session-guard";
+import { updateSessionRecord } from "../store";
 import { resolveHostAgentHandle } from "./host-handle";
 import {
   tryMoveIssueToStarted,
@@ -29,9 +30,8 @@ import {
   extractIssueTeamName,
   extractPromptedResponseBody,
 } from "./message";
-import { ensureRoomParticipants } from "./participants";
 import { selectRelevantPeerHandles } from "./peer-selection";
-import { forwardBridgeMessage, resolveRoomRecord } from "./rooms";
+import { deliverToRoom, resolveRoomRecord, SessionCanceledError, type RoomScope } from "./rooms";
 import { createLinearBridgeRuntime, type LinearBridgeRuntime } from "./runtime";
 
 interface NormalizedBridgeConfig {
@@ -192,7 +192,23 @@ export async function handleAgentSessionEvent(
   }
 
   let roomRecord: SessionRoomRecord | null = null;
-  let externalUrlPromise: Promise<void> | undefined;
+  // One link update at a time, so an earlier room's cannot land after a later one's.
+  let externalUrlPromise = Promise.resolve();
+  const linkRoom = (roomId: string): void => {
+    externalUrlPromise = externalUrlPromise.then(() => trySetSessionExternalUrl({
+      linearClient: input.deps.linearClient,
+      sessionId,
+      roomId,
+      appBaseUrl: config.bandAppBaseUrl,
+      logger,
+    })).catch((urlError) => {
+      logger.warn("linear_thenvoi_bridge.set_external_url_failed", {
+        sessionId,
+        roomId,
+        error: urlError instanceof Error ? urlError.message : String(urlError),
+      });
+    });
+  };
   try {
     const hostAgentHandle = await resolveHostAgentHandle({
       bandRest: input.deps.bandRest,
@@ -203,7 +219,7 @@ export async function handleAgentSessionEvent(
     const existingByIssue = config.roomStrategy === "issue" && issueId
       ? await input.deps.store.getByIssueId(issueId)
       : null;
-    roomRecord = await resolveRoomRecord({
+    const roomScope: RoomScope = {
       bandRest: input.deps.bandRest,
       store: input.deps.store,
       roomStrategy: config.roomStrategy,
@@ -211,22 +227,10 @@ export async function handleAgentSessionEvent(
       issueId,
       logger,
       runtime,
-    });
+    };
+    roomRecord = await resolveRoomRecord(roomScope, existingBySession);
     if (action === "created") {
-      const roomId = roomRecord.bandRoomId;
-      externalUrlPromise = trySetSessionExternalUrl({
-        linearClient: input.deps.linearClient,
-        sessionId,
-        roomId,
-        appBaseUrl: config.bandAppBaseUrl,
-        logger,
-      }).catch((urlError) => {
-        logger.warn("linear_thenvoi_bridge.set_external_url_failed", {
-          sessionId,
-          roomId,
-          error: urlError instanceof Error ? urlError.message : String(urlError),
-        });
-      });
+      linkRoom(roomRecord.bandRoomId);
     }
 
     // Intent is computed from the *original* state type (before auto-start) so it reflects
@@ -245,13 +249,6 @@ export async function handleAgentSessionEvent(
       hostAgentHandle,
       planningAgentHandles: input.config.planningAgentHandles,
       implementationAgentHandles: input.config.implementationAgentHandles,
-      logger,
-    });
-
-    await ensureRoomParticipants({
-      bandRest: input.deps.bandRest,
-      roomId: roomRecord.bandRoomId,
-      handles: [hostAgentHandle],
       logger,
     });
 
@@ -339,27 +336,22 @@ export async function handleAgentSessionEvent(
     const canBootstrapDirectly = options?.skipRoomWrite === true
       || authenticatedHostHandle === null
       || authenticatedHostHandle === hostAgentHandle;
-    if (!options?.skipRoomWrite || !canBootstrapDirectly) {
-      roomRecord = await forwardBridgeMessage({
-        bandRest: input.deps.bandRest,
-        store: input.deps.store,
-        logger,
-        roomRecord,
-        hostAgentHandle,
-        sessionId,
-        issueId,
-        message,
-        messageType: "task",
-        metadata: messageMetadata,
-        recoveredRoomRetryBaseDelayMs: input.config.recoveredRoomRetryBaseDelayMs,
-      });
-    }
+
+    const roomId = await deliverToRoom(roomScope, {
+      roomRecord,
+      hostAgentHandle,
+      task: options?.skipRoomWrite && canBootstrapDirectly
+        ? undefined
+        : { content: message, messageType: "task", metadata: messageMetadata },
+      onRoomReplaced: linkRoom,
+      recoveredRoomRetryBaseDelayMs: input.config.recoveredRoomRetryBaseDelayMs,
+    });
     if (canBootstrapDirectly) {
       const linearActor = resolveLinearActor(input.payload);
       await enqueueBootstrapRequest(input.deps.store, {
         eventKey,
         linearSessionId: sessionId,
-        bandRoomId: roomRecord.bandRoomId,
+        bandRoomId: roomId,
         expectedContent: message,
         messageType: "task",
         senderId: linearActor.id,
@@ -374,8 +366,7 @@ export async function handleAgentSessionEvent(
     }
 
     const now = new Date().toISOString();
-    await saveSessionRecord(input.deps.store, {
-      ...roomRecord,
+    await updateSessionRecord(input.deps.store, roomRecord, {
       status: "active",
       lastEventKey: eventKey,
       lastLinearActivityAt: lastLinearActivityAt ?? roomRecord.lastLinearActivityAt ?? now,
@@ -388,7 +379,7 @@ export async function handleAgentSessionEvent(
     logger.info("linear_thenvoi_bridge.message_forwarded", {
       sessionId,
       issueId,
-      roomId: roomRecord.bandRoomId,
+      roomId,
       action,
     });
   } catch (error) {
@@ -397,6 +388,12 @@ export async function handleAgentSessionEvent(
     await externalUrlPromise;
     await delegatePromise;
     await autoStartPromise;
+
+    if (error instanceof SessionCanceledError) {
+      await keepEventKey(input.deps.store, sessionId, eventKey);
+      logger.info("linear_thenvoi_bridge.canceled_before_forward", { sessionId, issueId, action });
+      return;
+    }
 
     // Report errors back to Linear before re-throwing.
     try {
@@ -412,16 +409,9 @@ export async function handleAgentSessionEvent(
       });
     }
 
-    if (roomRecord) {
-      await saveSessionRecord(input.deps.store, {
-        ...roomRecord,
-        status: "errored",
-        lastEventKey: eventKey,
-        updatedAt: new Date().toISOString(),
-      });
-    } else if (existingBySession) {
-      await saveSessionRecord(input.deps.store, {
-        ...existingBySession,
+    const seenRecord = roomRecord ?? existingBySession;
+    if (seenRecord) {
+      await updateSessionRecord(input.deps.store, seenRecord, {
         status: "errored",
         lastEventKey: eventKey,
         updatedAt: new Date().toISOString(),
@@ -465,7 +455,7 @@ export async function completeLinearSession(input: {
   }
 
   const now = new Date().toISOString();
-  await saveSessionRecord(input.store, {
+  await input.store.upsert({
     ...existing,
     status: "completed",
     lastEventKey: input.lastEventKey ?? existing.lastEventKey ?? null,
@@ -517,7 +507,7 @@ async function handleCanceledAction(input: {
     return;
   }
 
-  await saveSessionRecord(input.deps.store, {
+  await input.deps.store.upsert({
     ...existing,
     status: "canceled",
     lastEventKey: input.eventKey,
@@ -611,8 +601,7 @@ async function handlePromptedAction(input: {
     });
   }
 
-  await saveSessionRecord(input.deps.store, {
-    ...existing,
+  await updateSessionRecord(input.deps.store, existing, {
     status: "waiting",
     lastEventKey: input.eventKey,
     updatedAt: new Date().toISOString(),
@@ -666,9 +655,10 @@ function resolveLinearActor(payload: HandleAgentSessionEventInput["payload"]): {
   };
 }
 
-async function saveSessionRecord(
-  store: SessionRoomStore,
-  record: SessionRoomRecord,
-): Promise<void> {
-  await store.upsert(record);
+/** Records an event the session's cancellation stopped, or its redelivery would reactivate the session. */
+async function keepEventKey(store: SessionRoomStore, sessionId: string, eventKey: string): Promise<void> {
+  const current = await store.getBySessionId(sessionId);
+  if (current) {
+    await store.upsert({ ...current, lastEventKey: eventKey, updatedAt: new Date().toISOString() });
+  }
 }

@@ -1,3 +1,4 @@
+import { BandError } from "@band-ai/rest-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -57,6 +58,11 @@ class MemorySessionRoomStore implements SessionRoomStore {
   }
 }
 
+/** What the REST client throws when Band answers with `statusCode`. */
+function refusedWith(statusCode: number, message = "Refused"): BandError {
+  return new BandError({ statusCode, body: { error: { message } } });
+}
+
 class FlakyRoomReuseRestApi extends LinearBandExampleRestApi {
   private readonly failedRooms = new Set<string>();
 
@@ -71,7 +77,7 @@ class FlakyRoomReuseRestApi extends LinearBandExampleRestApi {
     const existingEventCount = this.roomEvents.filter((entry) => entry.roomId === chatId).length;
     if (existingEventCount >= 1 && !this.failedRooms.has(chatId)) {
       this.failedRooms.add(chatId);
-      throw new Error(`POST /api/v1/agent/chats/${chatId}/events failed (403; response body omitted; content-type=text/html)`);
+      throw refusedWith(403);
     }
 
     return super.createChatEvent(chatId, event);
@@ -93,12 +99,12 @@ class FlakyRecoveredRoomRestApi extends LinearBandExampleRestApi {
     const existingEventCount = this.roomEvents.filter((entry) => entry.roomId === chatId).length;
     if (existingEventCount >= 1 && !this.failedRooms.has(chatId)) {
       this.failedRooms.add(chatId);
-      throw new Error(`POST /api/v1/agent/chats/${chatId}/events failed (403; response body omitted; content-type=text/html)`);
+      throw refusedWith(403);
     }
 
     if (chatId !== "room-1" && existingEventCount === 0 && !this.retriedRecoveredRooms.has(chatId)) {
       this.retriedRecoveredRooms.add(chatId);
-      throw new Error(`POST /api/v1/agent/chats/${chatId}/events failed (403; response body omitted; content-type=text/html)`);
+      throw refusedWith(403);
     }
 
     return super.createChatEvent(chatId, event);
@@ -120,12 +126,12 @@ class RateLimitedRecoveredRoomRestApi extends LinearBandExampleRestApi {
     const existingEventCount = this.roomEvents.filter((entry) => entry.roomId === chatId).length;
     if (existingEventCount >= 1 && !this.failedRooms.has(chatId)) {
       this.failedRooms.add(chatId);
-      throw new Error(`POST /api/v1/agent/chats/${chatId}/events failed (403; response body omitted; content-type=text/html)`);
+      throw refusedWith(403);
     }
 
     if (chatId !== "room-1" && existingEventCount === 0 && !this.retriedRecoveredRooms.has(chatId)) {
       this.retriedRecoveredRooms.add(chatId);
-      throw new Error(`POST /api/v1/agent/chats/${chatId}/events failed (429; response body omitted; content-type=text/html)`);
+      throw refusedWith(429);
     }
 
     return super.createChatEvent(chatId, event);
@@ -139,7 +145,7 @@ class RateLimitedParticipantsRestApi extends LinearBandExampleRestApi {
     type: string;
     handle?: string | null;
   }>> {
-    throw Object.assign(new Error("429 Too Many Requests"), { retryable: true });
+    throw refusedWith(429);
   }
 }
 
@@ -163,6 +169,7 @@ function makeConfig(roomStrategy: "issue" | "session"): LinearBandBridgeConfig {
     hostAgentHandle: "linear-host",
     roomStrategy,
     writebackMode: "final_only",
+    recoveredRoomRetryBaseDelayMs: 0,
   };
 }
 
@@ -505,5 +512,20 @@ describe("linear bridge room strategy", () => {
     await expect(store.getBySessionId("session-rate-limit")).resolves.toMatchObject({
       status: "active",
     });
+  });
+
+  it("surfaces a refused participant lookup whose text only mentions 429", async () => {
+    const restApi = new LinearBandExampleRestApi();
+    const refusal = refusedWith(403, "Agent 429 is not a participant");
+    restApi.listChatParticipants = async () => { throw refusal; };
+
+    await expect(
+      handleAgentSessionEvent({
+        payload: makePayload("session-1", "issue-1"),
+        config: makeConfig("issue"),
+        deps: { bandRest: restApi, linearClient: makeLinearClient(), store: new MemorySessionRoomStore() },
+      }),
+    ).rejects.toBe(refusal);
+    expect(restApi.roomEvents).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
 import type { AppUserNotificationWebhookPayloadWithNotification } from "@linear/sdk/webhooks";
 
 import type { Logger } from "../../core/logger";
-import type { LinearBandBridgeDeps } from "./types";
+import type { LinearBandBridgeDeps, SessionRoomRecord, SessionRoomStore } from "./types";
 
 /** The notification union carried by AppUserNotificationWebhookPayloadWithNotification. */
 type Notification = AppUserNotificationWebhookPayloadWithNotification["notification"];
@@ -74,21 +74,70 @@ async function handleIssueUnassigned(input: {
   logger: Logger;
 }): Promise<void> {
   const { notification, deps, logger } = input;
-  // getByIssueId filters out canceled sessions, so retried notifications are naturally idempotent
-  const existing = await deps.store.getByIssueId(notification.issueId);
+  const handled = new Set<string>();
+  const notices = new Map<string, Promise<unknown>>();
+  const failures: unknown[] = [];
 
-  if (!existing || (existing.status !== "active" && existing.status !== "waiting")) {
-    logger.info("linear_thenvoi_bridge.notification_unassigned_no_session", {
-      issueId: notification.issueId,
-      reason: existing ? `session_status_${existing.status}` : "no_active_session",
-    });
-    return;
+  let session = await findOpenSession(deps.store, notification.issueId, handled);
+  while (session) {
+    handled.add(session.linearSessionId);
+    const roomId = session.bandRoomId;
+    const notice = notices.get(roomId) ?? postUnassigned(deps.bandRest, roomId, notification);
+    notices.set(roomId, notice);
+    try {
+      // Tell the room before canceling: if that fails the session stays active,
+      // so a retried notification can try again.
+      await notice;
+      await deps.store.markCanceled(session.linearSessionId);
+      logger.info("linear_thenvoi_bridge.notification_unassigned_handled", {
+        issueId: notification.issueId,
+        sessionId: session.linearSessionId,
+        roomId,
+      });
+    } catch (error) {
+      failures.push(error);
+    }
+    session = await findOpenSession(deps.store, notification.issueId, handled);
   }
 
-  // Send the disengagement message before canceling the session. If the message
-  // fails, the session stays active so a retried notification can try again.
-  // Canceling first would make retries no-ops (getByIssueId filters canceled sessions).
-  await deps.bandRest.createChatEvent(existing.bandRoomId, {
+  if (failures.length > 0) {
+    throw failures[0];
+  }
+  if (handled.size === 0) {
+    const latest = await deps.store.getByIssueId(notification.issueId);
+    logger.info("linear_thenvoi_bridge.notification_unassigned_no_session", {
+      issueId: notification.issueId,
+      reason: latest ? `session_status_${latest.status}` : "no_active_session",
+    });
+  }
+}
+
+/**
+ * An active or waiting session of the issue not yet `handled`. A store that
+ * cannot list sessions offers its latest, which gives way once canceled.
+ */
+async function findOpenSession(
+  store: SessionRoomStore,
+  issueId: string,
+  handled: ReadonlySet<string>,
+): Promise<SessionRoomRecord | undefined> {
+  const candidates = store.listActiveSessions
+    ? await store.listActiveSessions()
+    : [await store.getByIssueId(issueId)];
+  return candidates.find((session): session is SessionRoomRecord =>
+    session?.linearIssueId === issueId && isOpen(session) && !handled.has(session.linearSessionId));
+}
+
+function isOpen(session: SessionRoomRecord): boolean {
+  return session.status === "active" || session.status === "waiting";
+}
+
+async function postUnassigned(
+  bandRest: LinearBandBridgeDeps["bandRest"],
+  roomId: string,
+  notification: NotificationByType<"IssueUnassignedFromYouNotificationWebhookPayload">,
+): Promise<void> {
+  await bandRest.createChatEvent(roomId, {
     content:
       "[Linear]: Issue unassigned from agent. Disengage from active work and await reassignment.",
     messageType: "task",
@@ -98,14 +147,6 @@ async function handleIssueUnassigned(input: {
       linear_actor_id: notification.actorId ?? null,
       linear_bridge: "band",
     },
-  });
-
-  await deps.store.markCanceled(existing.linearSessionId);
-
-  logger.info("linear_thenvoi_bridge.notification_unassigned_handled", {
-    issueId: notification.issueId,
-    sessionId: existing.linearSessionId,
-    roomId: existing.bandRoomId,
   });
 }
 
@@ -131,7 +172,7 @@ async function handleIssueNewComment(input: {
   // getByIssueId returns the most recent non-canceled session for this issue
   const existing = await deps.store.getByIssueId(notification.issueId);
 
-  if (!existing || (existing.status !== "active" && existing.status !== "waiting")) {
+  if (!existing || !isOpen(existing)) {
     logger.info("linear_thenvoi_bridge.notification_comment_skipped", {
       issueId: notification.issueId,
       reason: existing ? `session_status_${existing.status}` : "no_active_session",

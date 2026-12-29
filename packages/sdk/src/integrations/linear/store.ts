@@ -530,6 +530,30 @@ function parseBootstrapRequestRow(value: unknown): BootstrapRequestRow | null {
   };
 }
 
+/**
+ * Applies `changes` to the session as stored now, since other events may have
+ * written it after `seen` was read. A session canceled since then stays
+ * canceled; one already canceled in `seen` may be reactivated.
+ */
+export async function updateSessionRecord(
+  store: SessionRoomStore,
+  seen: SessionRoomRecord,
+  changes: Partial<Omit<SessionRoomRecord, "linearSessionId">>,
+): Promise<SessionRoomRecord> {
+  const current = await store.getBySessionId(seen.linearSessionId) ?? seen;
+  const updated = { ...current, ...changes };
+  if (canceledSince(seen, current)) {
+    updated.status = "canceled";
+  }
+  await store.upsert(updated);
+  return updated;
+}
+
+/** Whether the session was canceled between reading `seen` and reading `current`. */
+export function canceledSince(seen: SessionRoomRecord | null, current: SessionRoomRecord | null): boolean {
+  return seen?.status !== "canceled" && current?.status === "canceled";
+}
+
 export function createSqliteSessionRoomStore(dbPath: string): SessionRoomStore {
   return new SqliteSessionRoomStore(dbPath);
 }
