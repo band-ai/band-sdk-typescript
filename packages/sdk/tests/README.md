@@ -40,6 +40,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
 | Adapter tools with a `band_send_message` schema, recording the calls run | `ToolSchemaFakeTools` in `fakes/band/toolSchemaFakeTools.ts` |
 | The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
+| An OpenCode agent in a room on a fake Band, with its own fake server | `opencodeRoom()` in `utils/opencodeRoom.ts` |
 | A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
 | A REST API seeded with people, contacts and memories | `SeededRestApi` in `fakes/band/seededRestApi.ts` |
 | To assert the exact REST request a tool sends | `SpyRestApi` in `fakes/band/spyRestApi.ts` |
