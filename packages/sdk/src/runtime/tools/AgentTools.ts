@@ -5,8 +5,8 @@ import { SCOPED_TOOL_EXECUTOR, withToolActivity } from "../workingState";
 import { resolveLogger, type Logger } from "../../core/logger";
 import { receiptIdOf, type PublicationEngine } from "../journal/publication";
 import { OperationUnsupportedError, mentionInputsAsStrings } from "../journal/operations";
-import { ParticipantRoster, type AgentFailure, type ParticipantFields } from "@band-ai/band-sdk-core";
-import { mentionLabel, normalizeMentionHandle, toParticipantRecord, toParticipantRecordFromRest, toPlatformMessage } from "../formatters";
+import { ParticipantRoster, type AgentFailure } from "@band-ai/band-sdk-core";
+import { toParticipantRecord, toParticipantRecordFromRest, toPlatformMessage } from "../formatters";
 import type { AgentToolsRestApi } from "../../client/rest/types";
 import { fetchContextPage, listAllPeers, readRoomHistoryPage } from "../../client/rest/pagination";
 import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
@@ -88,6 +88,7 @@ import {
   MEMORY_SYSTEMS,
   MEMORY_TYPES,
 } from "../../contracts/memory";
+import { matchMentions } from "./mentions";
 
 interface AgentToolsOptions {
   roomId: string;
@@ -797,11 +798,11 @@ export class AgentTools implements AgentToolsProtocol {
     const names = mentions.filter((entry): entry is string => typeof entry === "string");
     const cached = this.roster.list();
     if (cached.length === 0) {
-      return this.resolveMentions(names, await this.syncParticipants());
+      return matchMentions(names, await this.syncParticipants());
     }
 
     try {
-      return this.resolveMentions(names, cached);
+      return matchMentions(names, cached);
     } catch (error) {
       if (!(error instanceof ValidationError)) {
         throw error;
@@ -815,54 +816,7 @@ export class AgentTools implements AgentToolsProtocol {
   // participant events applied while the fetch was in flight.
   private async resolveMentionsAgainstFetched(names: string[]): Promise<MentionReference[]> {
     this.logger.debug("mention not in cached roster, fetching participants", { roomId: this.roomId });
-    return this.resolveMentions(names, await this.fetchParticipants());
-  }
-
-  private resolveMentions(
-    names: string[],
-    participants: ParticipantFields[],
-  ): MentionReference[] {
-    const participantsByHandle = new Map<string, MentionReference>();
-    const participantsById = new Map<string, MentionReference>();
-    const participantsByName = new Map<string, MentionReference>();
-    for (const participant of participants) {
-      const ref: MentionReference = {
-        id: String(participant.id),
-        handle: typeof participant.handle === "string" ? participant.handle : undefined,
-      };
-      participantsById.set(ref.id, ref);
-      const handle = participant.handle;
-      if (typeof handle === "string") {
-        participantsByHandle.set(normalizeMentionHandle(handle), ref);
-      }
-      const name = participant.name;
-      if (typeof name === "string" && name.trim().length > 0) {
-        participantsByName.set(name.trim().toLowerCase(), ref);
-        // The label inbound history shows for a participant with no handle.
-        participantsByName.set(mentionLabel(name).toLowerCase(), ref);
-      }
-    }
-
-    return names.map((mention) => {
-      // Try by ID first (UUID strings), then by handle, then by display name.
-      const byId = participantsById.get(mention);
-      if (byId) {
-        return byId;
-      }
-
-      const normalized = normalizeMentionHandle(mention);
-      const found = participantsByHandle.get(normalized);
-      if (found) {
-        return found;
-      }
-
-      const byName = participantsByName.get(normalized) ?? participantsByName.get(mention.trim().toLowerCase());
-      if (byName) {
-        return byName;
-      }
-
-      throw new ValidationError(`Mention '${mention}' not found in participants`);
-    });
+    return matchMentions(names, await this.fetchParticipants());
   }
 
   private async lookupPeerByName(name: string): Promise<PeerRecord | null> {
