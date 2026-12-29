@@ -186,7 +186,7 @@
     "@langchain/core": "^1.5.4",
     "@langchain/openai": "~1.8.8",
     "@linear/sdk": "^103.0.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@openai/codex-sdk": "^0.169.0",
     "@opencode-ai/sdk": "^1.19.6",
     "@truefoundry/trueforge-sdk": "0.191.0",
@@ -199,7 +199,7 @@
     "c8": "12.0.0",
     "eslint": "^10.17.0",
     "tsup": "^8.5.1",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.2",
     "vitest": "^5.1.0"
   }
