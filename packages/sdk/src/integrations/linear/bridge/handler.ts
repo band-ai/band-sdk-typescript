@@ -11,7 +11,7 @@ import type {
 import { normalizeOptionalHandle } from "../handles";
 import { postThought, postError } from "../activities";
 import { sendRecoveryActivityIfStale } from "../stale-session-guard";
-import { updateSessionRecord } from "../store";
+import { canceledSince, updateSessionRecord } from "../store";
 import { resolveHostAgentHandle } from "./host-handle";
 import {
   tryMoveIssueToStarted,
@@ -580,6 +580,11 @@ async function handlePromptedAction(input: {
   const canBootstrapDirectly = input.config.hostAgentHandle !== null
     ? true
     : Boolean(normalizeOptionalHandle((await input.deps.bandRest.getAgentMe()).handle));
+  if (canceledSince(existing, await input.deps.store.getBySessionId(input.sessionId))) {
+    await keepEventKey(input.deps.store, input.sessionId, input.eventKey);
+    input.logger.info("linear_thenvoi_bridge.canceled_before_forward", { sessionId: input.sessionId, action: "prompted" });
+    return;
+  }
   if (!input.skipRoomWrite || !canBootstrapDirectly) {
     await input.deps.bandRest.createChatEvent(existing.bandRoomId, {
       content: message,

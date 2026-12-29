@@ -1,7 +1,7 @@
 import type { RestApi } from "../../../client/rest/types";
 import { hasStatusCode, HTTP_TOO_MANY_REQUESTS } from "../../../core/errors";
 import type { Logger } from "../../../core/logger";
-import { canceledSince, updateSessionRecord } from "../store";
+import { canceledSince, isOpenSession, listOpenSessions, updateSessionRecord } from "../store";
 import type { RoomStrategy, SessionRoomRecord, SessionRoomStore } from "../types";
 import { ensureRoomParticipants } from "./participants";
 import { RoomRefusedError, roomRequest } from "./room-refusal";
@@ -66,6 +66,14 @@ async function findIssueRoom(scope: RoomScope): Promise<string | null> {
   return latest && latest.status !== "canceled" ? latest.bandRoomId : null;
 }
 
+/** A room other than the refused one that the issue's sessions use; the open ones count first, since the latest can be the refused session itself. */
+async function findOtherIssueRoom(scope: RoomScope, refusedRoomId: string): Promise<string | null> {
+  const openRooms = scope.roomStrategy === "issue" && scope.issueId
+    ? (await listOpenSessions(scope.store, scope.issueId)).map((session) => session.bandRoomId)
+    : [];
+  return [...openRooms, await findIssueRoom(scope)].find((roomId) => roomId !== refusedRoomId) ?? null;
+}
+
 /** The session's stored record, unless it was canceled after `seen` was read. */
 async function readUncanceled(scope: RoomScope, seen: SessionRoomRecord | null): Promise<SessionRoomRecord | null> {
   const current = await scope.store.getBySessionId(scope.sessionId);
@@ -77,8 +85,14 @@ async function readUncanceled(scope: RoomScope, seen: SessionRoomRecord | null):
 
 async function findOrCreateRoomRecord(input: RoomScope, seen: SessionRoomRecord | null): Promise<SessionRoomRecord> {
   const existingBySession = await readUncanceled(input, seen);
-  if (existingBySession && existingBySession.status !== "canceled") {
+  if (existingBySession && isOpenSession(existingBySession)) {
     return existingBySession;
+  }
+  if (existingBySession && existingBySession.status !== "canceled") {
+    // Open again from here on, so a cancellation meanwhile finds it.
+    const reopened: SessionRoomRecord = { ...existingBySession, status: "active", updatedAt: new Date().toISOString() };
+    await input.store.upsert(reopened);
+    return reopened;
   }
 
   const issueRoomId = await findIssueRoom(input);
@@ -185,10 +199,8 @@ async function attemptDelivery(scope: RoomScope, { roomRecord, hostAgentHandle, 
 /** Moves the session out of the room Band refused, into the one another session of the issue already moved to, or a new one. */
 async function replaceRefusedRoom(scope: RoomScope, refused: SessionRoomRecord): Promise<SessionRoomRecord> {
   await readUncanceled(scope, refused);
-  const issueRoomId = await findIssueRoom(scope);
-  const bandRoomId = issueRoomId && issueRoomId !== refused.bandRoomId
-    ? issueRoomId
-    : (await scope.bandRest.createChat()).id;
+  const bandRoomId = await findOtherIssueRoom(scope, refused.bandRoomId)
+    ?? (await scope.bandRest.createChat()).id;
   await updateSessionRecord(scope.store, refused, {
     bandRoomId,
     status: "active",

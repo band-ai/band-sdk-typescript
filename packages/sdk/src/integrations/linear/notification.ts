@@ -1,7 +1,8 @@
 import type { AppUserNotificationWebhookPayloadWithNotification } from "@linear/sdk/webhooks";
 
 import type { Logger } from "../../core/logger";
-import type { LinearBandBridgeDeps, SessionRoomRecord, SessionRoomStore } from "./types";
+import { isOpenSession, listOpenSessions } from "./store";
+import type { LinearBandBridgeDeps } from "./types";
 
 /** The notification union carried by AppUserNotificationWebhookPayloadWithNotification. */
 type Notification = AppUserNotificationWebhookPayloadWithNotification["notification"];
@@ -78,7 +79,11 @@ async function handleIssueUnassigned(input: {
   const notices = new Map<string, Promise<unknown>>();
   const failures: unknown[] = [];
 
-  let session = await findOpenSession(deps.store, notification.issueId, handled);
+  // A store that cannot list sessions only offers its latest, so look again after each one.
+  const nextSession = async () => (await listOpenSessions(deps.store, notification.issueId))
+    .find((candidate) => !handled.has(candidate.linearSessionId));
+
+  let session = await nextSession();
   while (session) {
     handled.add(session.linearSessionId);
     const roomId = session.bandRoomId;
@@ -97,7 +102,7 @@ async function handleIssueUnassigned(input: {
     } catch (error) {
       failures.push(error);
     }
-    session = await findOpenSession(deps.store, notification.issueId, handled);
+    session = await nextSession();
   }
 
   if (failures.length > 0) {
@@ -110,26 +115,6 @@ async function handleIssueUnassigned(input: {
       reason: latest ? `session_status_${latest.status}` : "no_active_session",
     });
   }
-}
-
-/**
- * An active or waiting session of the issue not yet `handled`. A store that
- * cannot list sessions offers its latest, which gives way once canceled.
- */
-async function findOpenSession(
-  store: SessionRoomStore,
-  issueId: string,
-  handled: ReadonlySet<string>,
-): Promise<SessionRoomRecord | undefined> {
-  const candidates = store.listActiveSessions
-    ? await store.listActiveSessions()
-    : [await store.getByIssueId(issueId)];
-  return candidates.find((session): session is SessionRoomRecord =>
-    session?.linearIssueId === issueId && isOpen(session) && !handled.has(session.linearSessionId));
-}
-
-function isOpen(session: SessionRoomRecord): boolean {
-  return session.status === "active" || session.status === "waiting";
 }
 
 async function postUnassigned(
@@ -172,7 +157,7 @@ async function handleIssueNewComment(input: {
   // getByIssueId returns the most recent non-canceled session for this issue
   const existing = await deps.store.getByIssueId(notification.issueId);
 
-  if (!existing || !isOpen(existing)) {
+  if (!existing || !isOpenSession(existing)) {
     logger.info("linear_thenvoi_bridge.notification_comment_skipped", {
       issueId: notification.issueId,
       reason: existing ? `session_status_${existing.status}` : "no_active_session",

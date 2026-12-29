@@ -290,6 +290,26 @@ describe.skipIf(SKIP_WITHOUT_NODE_SQLITE)("Linear bridge session state over webh
       expect(await store.getBySessionId("session-3")).toMatchObject({ bandRoomId: "room-2" });
     });
 
+    it("joins the room a sibling moved to, though its own record or another in the dead room is newer", async () => {
+      useControlledDate();
+      const { band, store, deliver } = await startBridge();
+      await deliver(sessionEvent("created", "session-1"));
+      await deliver(sessionEvent("created", "session-2"));
+      band.roomRefusals.set("room-1", FORBIDDEN);
+      advanceDate(PAST_STALE_THRESHOLD_MS);
+      await deliver(sessionEvent("updated", "session-1"));
+      advanceDate(1_000);
+      await store.upsert(storedSession("session-2", { bandRoomId: "room-1" }));
+
+      await deliver(sessionEvent("created", "session-3"));
+      advanceDate(PAST_STALE_THRESHOLD_MS);
+      await deliver(sessionEvent("updated", "session-2"));
+
+      expect(band.state.rooms).toBe(2);
+      expect(await store.getBySessionId("session-3")).toMatchObject({ bandRoomId: "room-2" });
+      expect(await store.getBySessionId("session-2")).toMatchObject({ bandRoomId: "room-2" });
+    });
+
     it.each(["created", "updated"] as const)("links Linear to the fresh room on %s", async (action) => {
       const { band, store, deliver, links } = await startBridge();
       await store.upsert(storedSession("session-1"));
@@ -409,6 +429,20 @@ describe.skipIf(SKIP_WITHOUT_NODE_SQLITE)("Linear bridge session state over webh
     expect(await store.getBySessionId("session-1")).toMatchObject({ status: "canceled" });
   });
 
+  it.each(["completed", "errored"] as const)("can be unassigned while a new event restarts a %s session", async (status) => {
+    const { band, store, deliver } = await startBridge();
+    await store.upsert(storedSession("session-1", { status }));
+    const setup = band.holds.hold((endpoint) => endpoint === "participants");
+    const created = deliver(sessionEvent("created", "session-1"));
+    await setup.sending;
+    await deliver(unassigned());
+    setup.release();
+    await created;
+
+    expect(tasksIn(band.events)).toEqual([]);
+    expect(await store.getBySessionId("session-1")).toMatchObject({ status: "canceled" });
+  });
+
   describe("an issue unassigned with several sessions", () => {
     const EARLIER = new Date(0).toISOString();
 
@@ -499,6 +533,7 @@ describe.skipIf(SKIP_WITHOUT_NODE_SQLITE)("Linear bridge session state over webh
 
       expect(await resumed).toBe(200);
       expect(band.state.rooms).toBe(1);
+      expect(tasksIn(band.events)).toHaveLength(1);
       expect(await store.getBySessionId("session-1")).toMatchObject({ status: "canceled" });
     });
 

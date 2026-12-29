@@ -129,6 +129,7 @@ export function createEmbeddedLinearBridgeDispatcher(options: {
             skipAcknowledgment: true,
             expectedEventKey: job.eventKey,
             skipRoomWrite: true,
+            runtime: job.runtime,
           });
 
           const pending = await options.store.listPendingBootstrapRequests(20);
