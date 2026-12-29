@@ -394,7 +394,7 @@ packages/sdk/src/
 │   ├── tool-calling/  # ToolCallingAdapter base + ToolCallingModel interface
 │   ├── trueforge/     # TrueForgeAdapter; sessions (TrueForge API, waits, cancel), turn (MCP turn binding), turnInput
 │   ├── opencode/      # OpencodeAdapter; replies (reply grammar + routing), messages (decision texts)
-│   └── shared/        # conversationPrompt, history, coercion utilities; decisions (thin wrapper over band-sdk-core's DecisionRegistry: payloads, timers, waits)
+│   └── shared/        # conversationPrompt and history utilities; decisions (thin wrapper over band-sdk-core's DecisionRegistry: payloads, timers, waits)
 ├── client/rest/       # FernRestAdapter, RestFacade, pagination, REST types
 ├── config/            # YAML and env-var config loaders
 ├── contracts/         # Protocols, DTOs, capabilities, chatEvents (CHAT_EVENT_TYPES), toolSchemas (TOOL_MODELS)
@@ -411,7 +411,7 @@ packages/sdk/src/
 │   ├── prompts/       # System-prompt building (base, memory, templates)
 │   └── rooms/         # AgentRuntime
 ├── testing/           # FakeAgentTools, StubRestApi
-├── types/             # Ambient type shims (google-adk.d.ts, ws.d.ts)
+├── types/             # Ambient type shims (optional peers, phoenix, ws)
 └── index.ts           # Main barrel export
 ```
 

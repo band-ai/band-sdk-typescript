@@ -6,9 +6,9 @@ import {
   asNonEmptyString,
   asOptionalRecord,
   asRecord,
-} from "../../src/adapters/shared/coercion";
+} from "../../src/core/coercion";
+import { findLatestTaskMetadata } from "../../src/converters/shared";
 import {
-  findLatestTaskMetadata,
   selectCompleteExchanges,
   takeLast,
 } from "../../src/adapters/shared/history";

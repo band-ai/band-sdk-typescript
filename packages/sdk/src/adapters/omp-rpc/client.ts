@@ -5,7 +5,7 @@ import type { Readable, Writable } from "node:stream";
 
 import { createDeferred, type Deferred } from "../../core/deferred";
 import type { Logger } from "../../core/logger";
-import { asOptionalRecord } from "../shared/coercion";
+import { asOptionalRecord } from "../../core/coercion";
 import { stopChildProcess } from "../shared/stopChildProcess";
 import { withTimeout } from "../shared/withTimeout";
 import {

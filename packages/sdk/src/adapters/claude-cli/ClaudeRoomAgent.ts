@@ -15,7 +15,7 @@ import type { PlatformMessage } from "../../runtime/types";
 import { trackNativeActivity } from "../../runtime/workingState";
 import type { McpServer } from "@agentclientprotocol/sdk";
 import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
-import { asErrorMessage } from "../shared/coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { systemUpdateParts } from "../shared/conversationPrompt";
 import { framedReplay } from "../shared/historyReplay";
 import { roomContextLines } from "../shared/roomContext";

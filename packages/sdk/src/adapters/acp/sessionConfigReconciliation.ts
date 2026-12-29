@@ -7,7 +7,7 @@ import type {
 
 import type { AgentFailure } from "@band-ai/band-sdk-core";
 
-import { asErrorMessage, asOptionalRecord } from "../shared/coercion";
+import { asErrorMessage, asOptionalRecord } from "../../core/coercion";
 import { withTimeout } from "../shared/withTimeout";
 import { agentFailure } from "../../core/providerFailure";
 

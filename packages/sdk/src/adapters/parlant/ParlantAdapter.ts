@@ -10,7 +10,7 @@ import {
 } from "../../core/errors";
 import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
 import { renderSystemPrompt } from "../../runtime/prompts";
-import { asNonEmptyString, asOptionalRecord } from "../shared/coercion";
+import { asNonEmptyString, asOptionalRecord } from "../../core/coercion";
 import { PREVIOUS_CONTEXT_HEADER, buildConversationPrompt } from "../shared/conversationPrompt";
 import {
   FAILURE_CODE_TIMEOUT,

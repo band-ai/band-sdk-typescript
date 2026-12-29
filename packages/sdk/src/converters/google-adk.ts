@@ -1,6 +1,5 @@
-import { findLatestTaskMetadata } from "../adapters/shared/history";
 
-import { parseToolCall, parseToolResult } from "./shared";
+import { findLatestTaskMetadata, parseToolCall, parseToolResult } from "./shared";
 
 export interface GoogleADKMessage {
   role: "user" | "model";

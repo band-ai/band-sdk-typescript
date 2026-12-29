@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { UnsupportedFeatureError } from "../../src/core/errors";
-import { supportsCapability, pruneUnsupported } from "../../src/contracts/capabilities";
-import { assertCapability } from "../../src/runtime/capabilities";
+import { assertCapability, supportsCapability, pruneUnsupported } from "../../src/contracts/capabilities";
 
 describe("assertCapability", () => {
   it("does not throw when the capability is enabled", () => {

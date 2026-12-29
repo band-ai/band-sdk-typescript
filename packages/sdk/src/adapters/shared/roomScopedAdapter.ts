@@ -4,7 +4,7 @@ import { resolveLogger, type Logger } from "../../core/logger";
 import { reportProviderTurnFailure } from "../../core/providerFailure";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import { isolatedListener } from "../../runtime/agentEvents";
-import { asErrorMessage } from "./coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { RoomWorkspaces, type RoomWorkspaceOptions } from "./roomWorkspace";
 
 const ADAPTER_STOPPED_ERROR = "Adapter is stopped; start it again before sending messages";

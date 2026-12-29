@@ -9,7 +9,7 @@ import type {
 } from "../tool-calling";
 import { UnsupportedFeatureError } from "../../core/errors";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";
-import { toDisplayText } from "../shared/coercion";
+import { toDisplayText } from "../../core/coercion";
 import { mapConversationMessages, normalizeConversationRole, systemNoticeAsUserText } from "../tool-calling/valueUtils";
 
 interface VercelAISDKToolDefinition {

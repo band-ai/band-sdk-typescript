@@ -1,6 +1,5 @@
 import type { HistoryConverter } from "../contracts/protocols";
-import { findLatestTaskMetadata } from "../adapters/shared/history";
-import { asOptionalString, parseDate } from "./shared";
+import { asOptionalString, findLatestTaskMetadata, parseDate } from "./shared";
 
 export interface CodexSessionState {
   threadId: string | null;

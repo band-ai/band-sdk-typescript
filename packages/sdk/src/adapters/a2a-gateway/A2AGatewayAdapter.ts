@@ -9,7 +9,7 @@ import { FAILURE_METADATA_KEY, type MessagingTools } from "../../contracts/proto
 import type { ChatMessageMention } from "../../client/rest/types";
 import type { PlatformMessage } from "../../runtime/types";
 import { FAILURE_CODE_TIMEOUT } from "../../core/providerFailure";
-import { asNonEmptyString } from "../shared/coercion";
+import { asNonEmptyString } from "../../core/coercion";
 import { GatewayHistoryConverter } from "./history";
 import { createGatewayServer } from "./server";
 import {

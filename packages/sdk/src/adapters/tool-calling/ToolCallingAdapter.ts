@@ -13,7 +13,7 @@ import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
 import { formatHistoryForLlm } from "../../runtime/formatters";
 import { withMemoryGuidance } from "../../runtime/prompts";
 import { relayReply, type TurnTools } from "../../core/turn";
-import { asErrorMessage } from "../shared/coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { createRoomTurnLock } from "../shared/roomTurnLock";
 import { DEFAULT_MAX_TOOL_ROUNDS, RoundOutcome } from "../shared/toolRounds";
 import { assertTurnTimeoutMs } from "../shared/turnTimeout";

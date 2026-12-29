@@ -29,10 +29,11 @@ import {
   executeCustomTool,
   findCustomToolInIndex,
 } from "../../runtime/tools/customTools";
-import { asErrorMessage, asNonEmptyString, asOptionalRecord, asRecord, asString, toWireString } from "../shared/coercion";
+import { asErrorMessage, asNonEmptyString, asOptionalRecord, asRecord, asString, toWireString } from "../../core/coercion";
 import { FAILURE_CODE_TIMEOUT, ProviderTurnFailedError, agentFailure, reportTurnFailure, safeSendFailure } from "../../core/providerFailure";
 import { deliverNotice } from "../../core/deliveryFailedError";
-import { findLatestTaskMetadata, takeLast } from "../shared/history";
+import { takeLast } from "../shared/history";
+import { findLatestTaskMetadata } from "../../converters/shared";
 import {
   CodexAppServerStdioClient,
   CodexJsonRpcError,
