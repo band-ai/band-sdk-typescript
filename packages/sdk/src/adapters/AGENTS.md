@@ -85,7 +85,7 @@ Two-layer pattern (mirrors A2A Gateway):
 | `subprocessConnection.ts` | Spawns the agent process and connects to it |
 | `liveConnection.ts` | What an open connection holds, and how it ends |
 | `sessionMcpServers.ts` | The MCP servers a session is offered |
-| `configureSession.ts` | Applies the caller's mode, config and model to a new session |
+| `configureSession.ts` | Applies the caller's mode, config and model to a new or restored session |
 | `permissionRequests.ts` | Answers the agent's permission requests, and cancels pending ones |
 | `../shared/roomScopedAdapter.ts` | Per-room engine lifecycle shared with Cursor and Codex |
 | `../shared/roomWorkspace.ts` | Per-room workspace layout and claims |

@@ -50,8 +50,9 @@ export class PermissionRequests {
   /** A request that cannot be answered resolves as cancelled. */
   public async answer(
     params: RequestPermissionRequest,
-    { key, roomId, tools, turn }: PermissionScope,
+    scope: PermissionScope,
   ): Promise<RequestPermissionResponse> {
+    const { key, roomId, turn } = scope
     if (turn?.cancelled) {
       // A cancelled turn approves nothing more; the room's next turn can.
       return CANCELLED_PERMISSION_RESPONSE
@@ -81,7 +82,7 @@ export class PermissionRequests {
       response = CANCELLED_PERMISSION_RESPONSE
     } else {
       try {
-        response = await this.handlePermissionRequest(tools, roomId, params, turn, controller, key)
+        response = await this.handlePermissionRequest(params, scope, controller)
       } catch (error) {
         this.logger.warn("permission handling failed; cancelling the request", {
           sessionId: params.sessionId,
@@ -102,13 +103,30 @@ export class PermissionRequests {
     return response
   }
 
+  public cancel(key: string, reason: ACPPermissionAbandonReason): void {
+    for (const controller of this.pending.get(key) ?? []) {
+      this.abandon(controller, reason)
+    }
+  }
+
+  public cancelAll(reason: ACPPermissionAbandonReason): void {
+    for (const key of this.pending.keys()) {
+      this.cancel(key, reason)
+    }
+  }
+
+  public cancelByKeyPrefix(prefix: string, reason: ACPPermissionAbandonReason): void {
+    for (const key of [...this.pending.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.cancel(key, reason)
+      }
+    }
+  }
+
   private async handlePermissionRequest(
-    tools: TurnTools,
-    roomId: string,
     params: RequestPermissionRequest,
-    turn: PermissionScope["turn"],
+    { key, roomId, tools, turn }: PermissionScope,
     controller: AbortController | undefined,
-    pendingKey: string,
   ): Promise<RequestPermissionResponse> {
     const toolName = params.toolCall.title ?? "unknown"
 
@@ -153,7 +171,7 @@ export class PermissionRequests {
         }
       }),
       controller
-        ? this.resolveManually(roomId, params, controller, pendingKey)
+        ? this.resolveManually(roomId, params, controller, key)
         : Promise.resolve(autoSelection?.optionId),
     ])
 
@@ -217,6 +235,8 @@ export class PermissionRequests {
       controller.signal.addEventListener("abort", () => resolve(undefined))
     })
     const timer = setTimeout(() => this.abandon(controller, "timeout"), this.timeoutMs)
+    // Called on its own, so the caller's function never gets this object as `this`.
+    const resolve = this.resolvePermission!
 
     try {
       return await Promise.race([
@@ -226,7 +246,7 @@ export class PermissionRequests {
         // rejected promise, so both land in the `.catch` below rather than
         // escaping this race uncaught.
         Promise.resolve()
-          .then(() => this.resolvePermission!({ ...params, roomId }, controller.signal))
+          .then(() => resolve({ ...params, roomId }, controller.signal))
           .then((chosenId) => this.discardLateAnswer(chosenId, controller, roomId, params.sessionId))
           .catch((error) => {
             this.logger.warn("resolvePermission threw; treating as no answer", { error: String(error) })
@@ -286,26 +306,6 @@ export class PermissionRequests {
     pending?.delete(controller)
     if (pending?.size === 0) {
       this.pending.delete(key)
-    }
-  }
-
-  public cancel(key: string, reason: ACPPermissionAbandonReason): void {
-    for (const controller of this.pending.get(key) ?? []) {
-      this.abandon(controller, reason)
-    }
-  }
-
-  public cancelAll(reason: ACPPermissionAbandonReason): void {
-    for (const key of this.pending.keys()) {
-      this.cancel(key, reason)
-    }
-  }
-
-  public cancelByKeyPrefix(prefix: string, reason: ACPPermissionAbandonReason): void {
-    for (const key of [...this.pending.keys()]) {
-      if (key.startsWith(prefix)) {
-        this.cancel(key, reason)
-      }
     }
   }
 }

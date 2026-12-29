@@ -31,7 +31,7 @@ export interface SessionSettings extends Pick<
   "resolveSessionMode" | "requireSessionMode" | "resolveSessionConfig" | "resolveSessionModel"
 > {
   provider: string;
-  /** How long each callback may take before the agent's own default is kept. */
+  /** How long each callback may take; after that it counts as no choice. */
   selectionTimeoutMs: number;
   logger: Logger;
 }
@@ -148,7 +148,8 @@ async function configureSessionModel(
   settings: SessionSettings,
   { roomId, sessionId, configOptions, connection }: EstablishedSession,
 ): Promise<void> {
-  if (!settings.resolveSessionModel || !Array.isArray(configOptions)) {
+  const { resolveSessionModel } = settings
+  if (!resolveSessionModel || !Array.isArray(configOptions)) {
     return
   }
 
@@ -168,7 +169,7 @@ async function configureSessionModel(
   const selectedModelId = await resolveManualSelection(
     settings,
     "resolveSessionModel",
-    (signal) => settings.resolveSessionModel!({
+    (signal) => resolveSessionModel({
       roomId,
       sessionId,
       currentModelId: modelOption.currentValue,
@@ -208,7 +209,8 @@ async function configureSessionConfig(
   settings: SessionSettings,
   { roomId, sessionId, configOptions, connection }: EstablishedSession,
 ): Promise<void> {
-  if (!settings.resolveSessionConfig || !Array.isArray(configOptions) || configOptions.length === 0) {
+  const { resolveSessionConfig } = settings
+  if (!resolveSessionConfig || !Array.isArray(configOptions) || configOptions.length === 0) {
     return
   }
   const advertisedOptions: readonly SessionConfigOption[] = configOptions
@@ -216,7 +218,7 @@ async function configureSessionConfig(
   const selections = await resolveManualSelection(
     settings,
     "resolveSessionConfig",
-    (signal) => settings.resolveSessionConfig!({ roomId, sessionId, configOptions: advertisedOptions }, signal),
+    (signal) => resolveSessionConfig({ roomId, sessionId, configOptions: advertisedOptions }, signal),
     connection.signal,
   )
   if (!selections) {
