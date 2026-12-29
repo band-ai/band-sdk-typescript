@@ -19,7 +19,7 @@ import { makeLoggerSpy } from "../../support/utils/loggerSpy";
 import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { AgentTools } from "../../../src/runtime/tools/AgentTools";
 import { AdmissionGuardError } from "../../../src/runtime/journal/journalTools";
-import { toolErrorResult } from "../../../src/runtime/messageDelivery";
+import { toolErrorResult } from "../../../src/runtime/turns/messageDelivery";
 import { buildSingleContextRegistrations } from "../../../src/mcp/registrations";
 import { NO_REPLY_TOOL_NAME, OPERATION_ID_MAX_BYTES, SEND_MESSAGE_TOOL_NAME } from "../../../src/contracts/toolSchemas";
 import { ROOM, diskFull, engineFor, generationIn, holdJournalAppend, interceptJournalAppends, openRoom, recordTypes, roomFile, roomJournalIn } from "../../support/utils/turnJournalSupport";

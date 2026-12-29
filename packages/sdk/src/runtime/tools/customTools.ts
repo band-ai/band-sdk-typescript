@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { isFailedToolOutput } from "../../contracts/protocols";
 import type { Turn } from "../../core/turn";
-import { withToolActivity } from "../workingState";
+import { withToolActivity } from "../turns/workingState";
 
 const DEFAULT_CUSTOM_TOOL_EFFECT: TurnEffect = "observe";
 const TURN_EFFECTS: ReadonlySet<string> = new Set(turnEffects());

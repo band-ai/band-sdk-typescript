@@ -1,12 +1,12 @@
 import { stat } from "node:fs/promises";
-import { bindWorkingCycle } from "./workingState";
+import { bindWorkingCycle } from "./turns/workingState";
 import { isSyntheticTurn, type AdapterToolsProtocol, type FrameworkAdapter, type FrameworkAdapterInput, type PlatformMessageLike, type Preprocessor } from "../contracts/protocols";
 import { overrideTools } from "../core/overrideTools";
 import { messageIdOf, type ContactEvent, type PlatformEvent } from "../platform/events";
 import { BandLink, type BandLinkOptions } from "../platform/BandLink";
 import { AgentRuntime } from "./rooms/AgentRuntime";
 import { roomIdOf } from "./rooms/subscriptions";
-import { stopModeOf } from "./Execution";
+import { stopModeOf } from "./rooms/Execution";
 import {
   parseSessionConfig,
   type AgentConfig,
@@ -20,7 +20,7 @@ import { RecoverableTurnError, RuntimeStateError, UnsupportedFeatureError, Valid
 import { DefaultPreprocessor } from "./preprocessing/DefaultPreprocessor";
 import { toPlatformMessage } from "./formatters";
 import { ContactEventHandler } from "./ContactEventHandler";
-import { ExecutionContext, type ExecutionContextOptions } from "./ExecutionContext";
+import { ExecutionContext, type ExecutionContextOptions } from "./rooms/ExecutionContext";
 import type { RuntimeLifecycleState } from "./lifecycle";
 import { LifecycleTracker, SingleFlight, isLegalRuntimeTransition, startWithGate, toLifecycleError } from "./lifecycle";
 import { combineTeardownErrors, isolateTeardown } from "../core/teardown";
@@ -33,11 +33,11 @@ import type { AgentEventListener, TurnStopMode } from "../contracts/events";
 import type { AgentControl, AgentControlMode } from "../platform/control";
 import { ControlDeduplicator, controlTargets } from "./control";
 import { untilStopped } from "../core/signals";
-import { revokedOnStop } from "./turnRevocation";
+import { revokedOnStop } from "./turns/turnRevocation";
 import { AgentEventHub } from "./agentEvents";
 import { JournalFileError } from "./journal/errors";
 import { journalingTools } from "./journal/journalTools";
-import { deliveringMessages } from "./messageDelivery";
+import { deliveringMessages } from "./turns/messageDelivery";
 import type { MessageDelivery } from "../client/rest/messageDelivery";
 import { bestEffort, GenerationClosedError, TurnJournal, type JournalGeneration, type RoomHold } from "./journal/TurnJournal";
 import type { RoomJournal, UnresolvedPublication } from "./journal/RoomJournal";

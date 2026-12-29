@@ -1,4 +1,4 @@
-import { suppressToolActivity, trackNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { suppressToolActivity, trackNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import { opencodeMessageId } from "./messageId";
 import { AgentFailure, isAuthorizedSender } from "@band-ai/band-sdk-core";
 import { SimpleAdapter } from "../../core/simpleAdapter";

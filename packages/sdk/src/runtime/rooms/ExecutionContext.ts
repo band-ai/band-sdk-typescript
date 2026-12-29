@@ -1,17 +1,17 @@
-import { WorkingStateReporter, type ReportFn, type WorkingLease } from "./workingState";
-import type { AgentToolsRestApi } from "../client/rest/types";
-import { fetchCursorTail } from "../client/rest/pagination";
-import { AttributedPosts } from "../client/rest/messageDelivery";
-import { DEFAULT_REQUEST_OPTIONS } from "../client/rest/requestOptions";
-import type { AdapterToolsProtocol, AgentToolsCapabilities } from "../contracts/protocols";
-import type { MetadataMap, ParticipantRecord } from "../contracts/dtos";
-import { UnsupportedFeatureError } from "../core/errors";
-import { resolveLogger, type Logger } from "../core/logger";
-import { parseSessionConfig, type ConversationContext, type PlatformMessage, type SessionConfig, type ResolvedSessionConfig } from "./types";
-import type { PublicationEngine } from "./journal/publication";
-import { AgentTools } from "./tools/AgentTools";
+import { WorkingStateReporter, type ReportFn, type WorkingLease } from "../turns/workingState";
+import type { AgentToolsRestApi } from "../../client/rest/types";
+import { fetchCursorTail } from "../../client/rest/pagination";
+import { AttributedPosts } from "../../client/rest/messageDelivery";
+import { DEFAULT_REQUEST_OPTIONS } from "../../client/rest/requestOptions";
+import type { AdapterToolsProtocol, AgentToolsCapabilities } from "../../contracts/protocols";
+import type { MetadataMap, ParticipantRecord } from "../../contracts/dtos";
+import { UnsupportedFeatureError } from "../../core/errors";
+import { resolveLogger, type Logger } from "../../core/logger";
+import { parseSessionConfig, type ConversationContext, type PlatformMessage, type SessionConfig, type ResolvedSessionConfig } from "../types";
+import type { PublicationEngine } from "../journal/publication";
+import { AgentTools } from "../tools/AgentTools";
 import { ParticipantRoster, RetryTracker } from "@band-ai/band-sdk-core";
-import { buildParticipantsMessage, resolveMentions, toParticipantRecord, toParticipantRecordFromRest } from "./formatters";
+import { buildParticipantsMessage, resolveMentions, toParticipantRecord, toParticipantRecordFromRest } from "../formatters";
 
 /**
  * Per-turn activity indicator for a room's context.

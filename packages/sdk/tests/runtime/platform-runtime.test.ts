@@ -6,7 +6,7 @@ import { TransportError, ValidationError } from "../../src/core/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
 import { TASK_TOOL_NAMES } from "../../src/contracts/toolSchemas";
 import { PlatformRuntime } from "../../src/runtime/PlatformRuntime";
-import { ExecutionContext } from "../../src/runtime/ExecutionContext";
+import { ExecutionContext } from "../../src/runtime/rooms/ExecutionContext";
 import { HUB_ROOM_SYSTEM_PROMPT } from "../../src/runtime/ContactEventHandler";
 import type { FrameworkAdapter, FrameworkAdapterInput } from "../../src/contracts/protocols";
 import type { MetadataMap } from "../../src/contracts/dtos";

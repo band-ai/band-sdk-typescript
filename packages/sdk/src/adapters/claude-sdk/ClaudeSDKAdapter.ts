@@ -9,7 +9,7 @@ import type {
   Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import { trackNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import type { AdapterToolsProtocol } from "../../contracts/protocols";
 import type { Logger } from "../../core/logger";

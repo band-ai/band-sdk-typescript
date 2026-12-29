@@ -1,5 +1,5 @@
-import { ExecutionContext } from "../../../src/runtime/ExecutionContext";
-import { bindWorkingCycle } from "../../../src/runtime/workingState";
+import { ExecutionContext } from "../../../src/runtime/rooms/ExecutionContext";
+import { bindWorkingCycle } from "../../../src/runtime/turns/workingState";
 import { trackTurn } from "../../../src/core/turn";
 import { overrideTools } from "../../../src/core/overrideTools";
 import type { Activity } from "../../../src/contracts/activity";

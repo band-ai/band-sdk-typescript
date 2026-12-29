@@ -12,7 +12,7 @@ import { relayReply, type TurnTools } from "../../core/turn";
 import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
 import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
-import { trackNativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity } from "../../runtime/turns/workingState";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import { replyToSender } from "../shared/replyToSender";
 import { assertWithinSetTimeoutBound } from "../shared/withTimeout";

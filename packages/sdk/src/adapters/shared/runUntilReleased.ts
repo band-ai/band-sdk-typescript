@@ -1,7 +1,7 @@
 import { createDeferred } from "../../core/deferred";
 import type { Logger } from "../../core/logger";
 import { finishTurn, type TurnTools } from "../../core/turn";
-import { retainWorkingCycleUntil } from "../../runtime/workingState";
+import { retainWorkingCycleUntil } from "../../runtime/turns/workingState";
 
 const DETACHED: unique symbol = Symbol("detached");
 
