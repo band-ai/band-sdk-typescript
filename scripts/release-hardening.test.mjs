@@ -1062,7 +1062,7 @@ test("repository-wide content guards run even when a pull request selects no pac
   assert.ok(install.index < guard.index && guard.index < build.index, "check content before building packages");
   assert.doesNotMatch(guard.body, /^        if:/m, "docs-only PRs must not skip the repository-wide guards");
   assert.match(guard.body, /^        working-directory: packages\/sdk$/m);
-  assert.match(guard.body, /^        run: pnpm exec vitest run tests\/brand-guards$/m);
+  assert.match(guard.body, /^        run: pnpm exec vitest run tests\/repo-guards$/m);
 });
 
 test("CI skips draft pull requests and starts when one is marked ready", async () => {

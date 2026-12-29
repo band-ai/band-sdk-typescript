@@ -11,12 +11,12 @@ Put a test in the folder for the area it covers:
 | `mcp/`, `linear/`, `core/` | the matching `src/` folder; `core/` also holds `config` and `contracts` |
 | `examples/` | the scripts in `packages/sdk/examples/` |
 | `packaging/` | public exports, import boundaries, the built package |
-| `brand-guards/` | repository-wide checks for old brand names; CI runs them on every PR |
+| `repo-guards/` | repository-wide checks: old brand names, and the size and links of agent guidance; CI runs them on every PR |
 | `flows/` | a whole agent against a fake Band platform |
 | `support/` | helpers shared by several folders, see [Find a helper](#find-a-helper) |
 | `fixtures/` | recorded data, nothing that runs |
 
-CI runs `runtime/journal/` and `brand-guards/` by folder, so a test added there is picked up.
+CI runs `runtime/journal/` and `repo-guards/` by folder, so a test added there is picked up.
 
 ## Find a helper
 

@@ -4,7 +4,7 @@ Thanks for contributing to the Band TypeScript SDK.
 
 This document covers the **branch, review, and release process**. For codebase
 orientation — architecture, adapters, coding standards, and the full command
-reference — see [`AGENTS.md`](AGENTS.md). The [CI/CD workflows](#ci-cd-workflows) section covers workflow and branch protection details.
+reference — see [`AGENTS.md`](AGENTS.md). The [CI/CD workflows](#cicd-workflows) section covers workflow and branch protection details.
 
 ## Development Setup
 
@@ -46,7 +46,7 @@ This is a pnpm workspace with three published packages:
    > **Do not start new work from `dev`.** It is a compatibility lane for older
    > or mistakenly targeted PRs: CI still validates those PRs, but Dependabot,
    > releases, and new development target `main`. See
-   > [CI/CD workflows](#ci-cd-workflows) for the history.
+   > [CI/CD workflows](#cicd-workflows) for the history.
 
 2. **Make your changes**
 

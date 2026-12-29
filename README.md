@@ -535,6 +535,7 @@ The root `@band-ai/sdk` import covers the common runtime, adapters, and config. 
 | `@band-ai/sdk/testing` | `FakeAgentTools` and test utilities |
 | `@band-ai/sdk/config` | Config loaders (also re-exported from root) |
 | `@band-ai/sdk/core` | Logger, errors, base classes |
+| `@band-ai/sdk/converters` | History converters per framework |
 | `@band-ai/sdk/runtime` | Runtime internals (room presence, execution context) |
 
 ## Examples

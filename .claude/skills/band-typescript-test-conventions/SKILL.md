@@ -70,7 +70,7 @@ repeated/cancelled/restarted flows without introducing a new test framework.
 ## Consumer and platform checks
 
 Repository-wide content guards scan tracked guidance and documentation outside
-package directories. Run the brand guards (`tests/brand-guards`) selected by the packaging job in
+package directories. Run the repository guards (`tests/repo-guards`) selected by the packaging job in
 `.github/workflows/ci.yml` for relevant prose changes; path-filtered SDK checks
 alone do not establish that these invariants passed. The full SDK suite is not
 required solely for prose changes.

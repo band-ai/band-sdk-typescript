@@ -79,7 +79,7 @@ describe("C6 stale-live-text guard", () => {
   });
 
   it("scans for both patterns (positive control: it finds this guard's own excluded lines)", () => {
-    const self = "packages/sdk/tests/brand-guards/no-stale-live-thenvoi.test.ts";
+    const self = "packages/sdk/tests/repo-guards/no-stale-live-thenvoi.test.ts";
     expect(scannedLines(HOST).map((hit) => hit.file)).toContain(self);
     expect(scannedLines(DOC_ENV).map((hit) => hit.file)).toContain(self);
   });
