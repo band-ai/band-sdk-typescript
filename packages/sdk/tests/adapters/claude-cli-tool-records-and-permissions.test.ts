@@ -1,6 +1,6 @@
 /**
  * What a Claude CLI turn records about its tool calls, and how it answers the
- * CLI's permission requests when the request or the host's answer is unusable.
+ * CLI's permission requests when the host's answer is unusable or never comes.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -54,15 +54,17 @@ function answerControlRequests(peer: FakeClaude): void {
 
 /** Runs one turn against a CLI that plays `script` once it has the prompt; resolves with what the room was sent. */
 async function turn(script: (peer: FakeClaude) => Promise<void> | void, options: Partial<ClaudeCliAdapterOptions> = {}): Promise<FakeTools> {
+  const scripted = createDeferred<Promise<void>>();
   const { spawnProcess } = fakeClaudeProcesses((peer) => {
     answerControlRequests(peer);
-    void peer.waitFor((frame) => frame.type === "user").then(() => script(peer));
+    scripted.resolve(peer.waitFor((frame) => frame.type === "user").then(() => script(peer)));
   });
   const claude = new ClaudeCliAdapter({ cwd: tmpRoot(), spawnProcess, ...options });
   const tools = new FakeTools();
   await claude.onStarted("Agent", "desc");
   try {
-    await claude.onEvent(turnInput(tools));
+    // A script that fails ends the test with its own error, not a turn left waiting.
+    await Promise.all([claude.onEvent(turnInput(tools)), scripted.promise]);
   } finally {
     await claude.stop();
   }
@@ -123,7 +125,7 @@ describe("Claude CLI tool records", () => {
     expect(tools.messages).toEqual(["done"]);
   });
 
-  it("joins a tool result's text blocks and marks an image where one was", async () => {
+  it("joins a tool result's text blocks, marks an image, blanks an unknown block and skips a result that is neither", async () => {
     const tools = await turn((peer) => {
       peer.send(
         systemInit,
@@ -171,6 +173,44 @@ describe("Claude CLI permission requests", () => {
       isError: false,
       decision: { behavior: "deny", message: "The permission request was answered with nothing usable." },
     });
+  });
+
+  it("releases a host still deciding, and denies the request, when the turn is cancelled", async () => {
+    const asked = createDeferred<AbortSignal>();
+    const answer = createDeferred<ReturnType<typeof askPermission>>();
+    const { spawnProcess } = fakeClaudeProcesses((peer) => {
+      answerControlRequests(peer);
+      answer.resolve(peer.waitFor((frame) => frame.type === "user").then(async () => {
+        peer.send(systemInit, assistant(toolUse("toolu-1", "Bash")));
+        const denied = await askPermission(peer, { tool_name: "Bash", input: {}, tool_use_id: "toolu-1" });
+        peer.send({ ...closing[1], subtype: "error_during_execution", is_error: true });
+        return denied;
+      }));
+    });
+    const claude = new ClaudeCliAdapter({
+      cwd: tmpRoot(),
+      spawnProcess,
+      resolvePermission: (_prompt, signal) => new Promise(() => asked.resolve(signal)),
+    });
+    const tools = new FakeTools();
+    const input = turnInput(tools);
+    await claude.onStarted("Agent", "desc");
+    try {
+      const running = claude.onEvent(input);
+      const signal = await asked.promise;
+
+      expect(await claude.cancelTurn(input.roomId)).toBe(true);
+
+      expect(signal.reason).toBe("turn-cancelled");
+      expect(await answer.promise).toEqual({
+        isError: false,
+        decision: { behavior: "deny", message: "This turn no longer waits for that decision." },
+      });
+      await running;
+      expect(tools.messages).toEqual([]);
+    } finally {
+      await claude.stop();
+    }
   });
 });
 

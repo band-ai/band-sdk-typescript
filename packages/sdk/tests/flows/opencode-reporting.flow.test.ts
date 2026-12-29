@@ -8,6 +8,7 @@ import { OpencodeAdapter, type OpencodeAdapterConfig } from "../../src/adapters/
 import type { createBandMcpBackend } from "../../src/mcp/backends";
 import { FakeOpencodeServer } from "../support/fakes/agents/fakeOpencodeServer";
 import { FakeTools } from "../support/fakes/band/fakeTools";
+import { makeLoggerSpy } from "../support/utils/loggerSpy";
 import { makeMessage } from "../support/utils/messages";
 
 const ROOM = "room-1";
@@ -44,7 +45,8 @@ describe("OpenCode turn reporting", () => {
 
   it("still relays the answer when a tool's call and result cannot be reported", async () => {
     await using server = await FakeOpencodeServer.start();
-    await using adapter = await startedAdapter(server, { enableExecutionReporting: true });
+    const logger = makeLoggerSpy();
+    await using adapter = await startedAdapter(server, { enableExecutionReporting: true }, { logger });
     server.onPrompt((prompt) => {
       const messageId = prompt.reply("12 tests pass.");
       prompt.emit("message.part.updated", {
@@ -57,7 +59,10 @@ describe("OpenCode turn reporting", () => {
     await turn(adapter, tools);
 
     expect(tools.messages).toEqual(["12 tests pass."]);
-    expect(tools.events).toEqual([]);
+    expect(logger.warn.mock.calls.map(([message]) => message)).toEqual([
+      "Failed to report OpenCode tool call",
+      "Failed to report OpenCode tool result",
+    ]);
   });
 
   it("answers without Band's tools when their server has no address to register", async () => {
@@ -69,7 +74,7 @@ describe("OpenCode turn reporting", () => {
       allowedTools: [],
       stop: async () => { stopped = true; },
     })) as unknown as typeof createBandMcpBackend;
-    const adapter = await startedAdapter(server, {}, { mcpBackendFactory });
+    await using adapter = await startedAdapter(server, {}, { mcpBackendFactory });
     server.onPrompt((prompt) => prompt.answer("Done."));
     const tools = new FakeTools();
 

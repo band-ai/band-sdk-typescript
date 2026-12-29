@@ -27,6 +27,7 @@ export class ScriptedCodexClient implements CodexClientLike {
       "turn/start": { turn: { id: TURN, status: "inProgress", error: null } },
       "model/list": this.modelList,
     };
+    if (!(method in answers)) throw new Error(`the scripted Codex client has no answer for ${method}`);
     return answers[method] as TResult;
   }
 
