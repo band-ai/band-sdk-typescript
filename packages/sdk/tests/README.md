@@ -49,6 +49,8 @@ The common ones. If yours is not here, look through the folder above before writ
 | An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
 | An ACP connection made of spies | `buildMockConnection()` in `fakes/agents/mockAcpConnection.ts` |
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
+| The frames a Claude CLI turn streams | `systemInit()`, `assistant()`, `result()` in `fakes/agents/claudeCliFrames.ts` |
+| A Claude CLI agent on a fake Band, and its turn's Band MCP server | `started()`, `callBand()` in `utils/claudeCliTurn.ts` |
 | Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
 | A tool-calling model that records its requests | `CaptureToolCallingModel` in `fakes/agents/captureToolCallingModel.ts` |
 | To check that a turn ends correctly | `describeTurnOutcomeContract()` in `contracts/turnOutcomeContract.ts` |
