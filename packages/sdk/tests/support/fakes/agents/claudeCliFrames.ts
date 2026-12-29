@@ -1,18 +1,21 @@
-import { beforeEach } from "vitest";
+import { onTestFinished } from "vitest";
 
 /** The session the frames below name. One process runs one session, so a test
  * that names its own sets it before building that turn's frames. */
 export const SESSION_DEFAULT = "SESSION-1";
 export let SESSION = SESSION_DEFAULT;
-export const useSession = (sessionId: string) => {
-  SESSION = sessionId;
+
+const restoreDefault = () => {
+  SESSION = SESSION_DEFAULT;
 };
 
-// The frame builders name this module's session, so each test starts from the
-// default rather than from whichever session a previous test named.
-beforeEach(() => {
-  useSession(SESSION_DEFAULT);
-});
+/** Names the session for the rest of the calling test, which puts the default
+ * back when it ends: the next test starts from it however Vitest shares this
+ * module between files. */
+export const useSession = (sessionId: string) => {
+  SESSION = sessionId;
+  onTestFinished(restoreDefault);
+};
 
 export const systemInit = (sessionId = SESSION) => ({
   type: "system",

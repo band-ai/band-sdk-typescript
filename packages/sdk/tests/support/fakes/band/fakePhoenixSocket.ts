@@ -1,4 +1,8 @@
-/** Stand-ins for the `phoenix` package's `Socket` and `Channel`; load with `await vi.hoisted(() => import(...))` so `vi.mock("phoenix")` can use them. */
+/**
+ * Stand-ins for the `phoenix` package's `Socket` and `Channel`. Load with
+ * `await vi.hoisted(() => import(...))` so `vi.mock("phoenix")` can use them.
+ * `FakeSocket.instances` is shared by every test in the file: call `reset()` in `beforeEach`.
+ */
 type Outcome = "ok" | "error" | "timeout" | "pending";
 
 // Models Phoenix's real behavior: one join `Push` per channel, reused for
@@ -282,7 +286,6 @@ export class FakeSocket {
     this.errorHandler?.(payload);
   }
 }
-
 
 export const reset = () => {
   FakeSocket.instances.splice(0, FakeSocket.instances.length);

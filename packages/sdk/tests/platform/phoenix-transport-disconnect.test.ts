@@ -3,7 +3,6 @@ import { agentControlTopic } from "@band-ai/band-sdk-core";
 
 import { TransportError } from "../../src/core/errors";
 import { WebSocketDisconnectError } from "../../src/platform/streaming/disconnectReason";
-import { flush } from "../support/utils/flushMacrotask";
 
 const phoenixMock = await vi.hoisted(() => import("../support/fakes/band/fakePhoenixSocket"));
 
@@ -13,6 +12,8 @@ vi.mock("phoenix", () => ({
 }));
 
 import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixChannelsTransport";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("PhoenixChannelsTransport", () => {
   beforeEach(() => {

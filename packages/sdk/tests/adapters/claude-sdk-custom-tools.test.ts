@@ -14,6 +14,7 @@ import { createDeferred } from "../../src/core/deferred";
 import { CLOSING_TEXT, turnInput, NO_REPLY_ARGS } from "../support/contracts/turnOutcomeContract";
 import { closing, success } from "../support/fakes/agents/claudeSdkStream";
 import { ROOM_ID, SENDER, callBandTool, callMcpTool, connectionTo, portable, startMessage, type McpResult } from "../support/utils/claudeSdkTurn";
+import type { CustomToolDef } from "../../src/runtime/tools/customTools";
 
 describe("ClaudeSDKAdapter", () => {
   describe("a turn's Band tool calls through the MCP bridge", () => {
@@ -261,5 +262,30 @@ describe("ClaudeSDKAdapter", () => {
       }
     });
 
+  });
+});
+
+describe("Claude portable configuration", () => {
+  const def: CustomToolDef = { name: "portable", schema: z.object({}), handler: vi.fn(), effect: "act" };
+  it.each([
+    [{ ...def, name: " " }],
+    [def, { ...def, name: " portable " }],
+    [{ ...def, effect: "bad" } as unknown as CustomToolDef],
+    [{ ...def, schema: z.object({ room_id: z.string() }) }],
+  ])("rejects invalid definitions before execution", (...customTools) => {
+    expect(() => new ClaudeSDKAdapter({ customTools })).toThrow();
+    expect(def.handler).not.toHaveBeenCalled();
+  });
+  it("rejects portable tools with disabled MCP, but preserves empty/native-only options", () => {
+    expect(() => new ClaudeSDKAdapter({ customTools: [def], enableMcpTools: false })).toThrow(/enableMcpTools/);
+    expect(() => new ClaudeSDKAdapter({ customTools: [], enableMcpTools: false })).not.toThrow();
+  });
+  it.each(["band_send_message", "native"])("rejects portable collision with active %s", async (name) => {
+    const queryFn = vi.fn();
+    const adapter = new ClaudeSDKAdapter({ customTools: [{ ...def, name }], queryFn, additionalMcpTools: [{
+      name: "native", description: "native tool", inputSchema: { type: "object", properties: {}, required: [] }, execute: async () => ({ content: [] }),
+    }] });
+    await expect(adapter.onStarted("Agent", "description")).rejects.toThrow(/conflicts/);
+    expect(queryFn).not.toHaveBeenCalled();
   });
 });

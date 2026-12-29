@@ -10,7 +10,7 @@ import type { ClaudeCliAdapterOptions } from "../../../src/adapters/claude-cli";
 import { BandLink } from "../../../src/platform/BandLink";
 import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../fakes/band/bandPlatform";
 import { controlSuccess, fakeClaudeProcesses, initResponse, type FakeClaude } from "../fakes/agents/fakeClaudeCli";
-import { tmpRoot } from "../utils/tempWorkspace";
+import { tmpRoot } from "./tempWorkspace";
 
 export const ROOM = "room-1";
 export const OTHER_ROOM = "room-2";
@@ -110,7 +110,7 @@ export function argPair(command: string[], flag: string): string | undefined {
 }
 
 /** Reaches one generation's Band server the way the CLI would: over loopback, with its token. */
-export async function connectBand(peer: FakeClaude): Promise<{ client: Client; close(): Promise<void> }> {
+async function connectBand(peer: FakeClaude): Promise<{ client: Client; close(): Promise<void> }> {
   const band = mcpConfig(peer).mcpServers.band;
   expect(band?.type).toBe("http");
   const transport = new StreamableHTTPClientTransport(new URL(band.url!), { requestInit: { headers: band.headers } });

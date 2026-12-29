@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { flush } from "../support/utils/flushMacrotask";
 
 const phoenixMock = await vi.hoisted(() => import("../support/fakes/band/fakePhoenixSocket"));
 
@@ -10,6 +9,8 @@ vi.mock("phoenix", () => ({
 }));
 
 import { PhoenixChannelsTransport } from "../../src/platform/streaming/PhoenixChannelsTransport";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("PhoenixChannelsTransport", () => {
   beforeEach(() => {
