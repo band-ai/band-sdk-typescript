@@ -8,7 +8,7 @@ import { SimpleAdapter } from "../../core/simpleAdapter";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
 import { assertPermissionTimeoutMs, DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";
-import type { McpToolRegistration } from "../../mcp/registrations";
+import type { McpToolRegistration, McpToolResult } from "../../mcp/registrations";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
 import { trackNativeActivity } from "../../runtime/workingState";
@@ -29,17 +29,24 @@ import {
   type ClaudeCliStartConfig,
   type ClaudeProcessFactory,
 } from "./client";
-import { DENIED_CLAUDE_CLI_TOOLS, backendUrl, claudeCommand, type ClaudeLaunch } from "./command";
+import { CLAUDE_PERMISSION_TOOL, DENIED_CLAUDE_CLI_TOOLS, backendUrl, claudeCommand, type ClaudeLaunch } from "./command";
 import { CLOSED_GENERATION, bind, endPermissions, revoke, type Generation } from "./generation";
 import type {
   ClaudeAuthorizedServersResolver,
   ClaudeCliAdapterOptions,
   ClaudePermissionEndReason,
+  ClaudePermissionPrompt,
   ClaudeRoomAgentOptions,
   ClaudeTurnUsage,
 } from "./options";
-import { permissionRegistration, type PermissionHost } from "./permissions";
-import { CLAUDE_PROTOCOL, type ClaudeEvent } from "./protocol";
+import {
+  CLAUDE_PROTOCOL,
+  encodePermissionDecision,
+  parsePermissionRequest,
+  type ClaudeEvent,
+  type ClaudePermissionDecision,
+  type ClaudePermissionRequest,
+} from "./protocol";
 import { readUsage, type ActiveTurn } from "./turn";
 import { observeTurnEvent, postEvents, type TurnEventSink } from "./turnEvents";
 
@@ -80,7 +87,8 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
   private readonly additionalTools: readonly McpToolRegistration[];
   private readonly enableMemoryTools: boolean;
   private readonly enableTaskTools: boolean;
-  private readonly permissionHost: PermissionHost;
+  private readonly resolvePermission?: ClaudeCliAdapterOptions["resolvePermission"];
+  private readonly permissionTimeoutMs: number;
   private readonly turnTimeoutMs: number;
   private readonly minimumVersion?: string;
   private readonly extraMcpServers:
@@ -131,7 +139,8 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
     this.additionalTools = options.additionalTools ?? [];
     this.enableMemoryTools = options.enableMemoryTools ?? false;
     this.enableTaskTools = options.enableTaskTools ?? false;
-    const permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS;
+    this.resolvePermission = options.resolvePermission;
+    this.permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS;
     const turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     assertTurnTimeoutMs(turnTimeoutMs);
     this.turnTimeoutMs = turnTimeoutMs;
@@ -146,16 +155,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       ...this.additionalTools.map((registration) => registration.name),
       ...DENIED_CLAUDE_CLI_TOOLS,
     ]);
-    assertPermissionTimeoutMs(permissionTimeoutMs);
-    this.permissionHost = {
-      roomId: this.roomId,
-      resolvePermission: options.resolvePermission,
-      timeoutMs: permissionTimeoutMs,
-      observer: this.observer,
-      logger: this.logger,
-      sessionId: () => this.sessionId,
-      activeTurn: () => this.activeTurn,
-    };
+    assertPermissionTimeoutMs(this.permissionTimeoutMs);
     this.turnEvents = { roomId: this.roomId, observer: this.observer, logger: this.logger, localToolNames: this.localToolNames };
   }
 
@@ -502,7 +502,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
           }
           return generation.tools;
         },
-        additionalTools: [...this.additionalTools, permissionRegistration(generation, this.permissionHost)],
+        additionalTools: [...this.additionalTools, this.permissionRegistration(generation)],
         multiRoom: false,
         // The single chokepoint every MCP call passes, so a closed generation
         // cannot be reached by a request that was already queued.
@@ -579,6 +579,110 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
         ? `the Claude CLI did not report a permission mode for the requested ${requested}`
         : `the Claude CLI started in permission mode ${reported} instead of the requested ${requested}`,
     );
+  }
+
+  /** The callback the CLI asks when a tool use needs approval, on Band's server. */
+  private permissionRegistration(generation: Generation): McpToolRegistration {
+    return {
+      name: CLAUDE_PERMISSION_TOOL,
+      description: "Answers the host's permission prompts. Not for the model.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          tool_name: { type: "string", description: "The tool the CLI wants to use" },
+          input: { type: "object", description: "The arguments it would use" },
+          tool_use_id: { type: "string", description: "The tool use being approved" },
+        },
+        required: ["tool_name", "input", "tool_use_id"],
+      },
+      execute: (args) => this.decidePermission(generation, args),
+    };
+  }
+
+  /**
+   * One permission request, answered exactly once. A request the generation has
+   * already answered — a retry, or a late ask after a cancel — is refused without
+   * consulting the host, so Approve can never become a standing grant.
+   */
+  private async decidePermission(generation: Generation, args: Record<string, unknown>): Promise<McpToolResult> {
+    const request = parsePermissionRequest(args);
+    if (!request) {
+      return refused("The permission request was malformed.");
+    }
+    if (generation.revoked || generation.settled.has(request.toolUseId)) {
+      return refused(CLOSED_GENERATION);
+    }
+    generation.settled.add(request.toolUseId);
+    const turn = this.activeTurn;
+    if (turn) {
+      this.observer({
+        type: "approval.requested",
+        roomId: this.roomId,
+        toolCallId: request.toolUseId,
+        toolName: request.toolName,
+        options: [
+          { optionId: "allow", name: "Approve once", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      });
+      turn.native.wait(request.toolUseId);
+    }
+    let decision: ClaudePermissionDecision;
+    try {
+      decision = await this.askHost(generation, request);
+    } finally {
+      if (turn) turn.native.endWait(request.toolUseId);
+    }
+    this.observer({
+      type: "approval.resolved",
+      roomId: this.roomId,
+      toolCallId: request.toolUseId,
+      outcome: decision.behavior === "allow" ? "selected" : "cancelled",
+      ...(decision.behavior === "allow" ? { optionId: "allow" } : {}),
+    });
+    return encodePermissionDecision(decision);
+  }
+
+  /** The host's answer, bounded by the permission timeout and the turn's end; anything else denies. */
+  private async askHost(generation: Generation, request: ClaudePermissionRequest): Promise<ClaudePermissionDecision> {
+    if (!this.resolvePermission) {
+      // No host to ask: a Band agent does not approve its own tool calls.
+      return { behavior: "deny", message: "No permission handler is configured, so this request was declined." };
+    }
+    const controller = new AbortController();
+    generation.permissions.add(controller);
+    const end = (reason: ClaudePermissionEndReason): void => {
+      if (!controller.signal.aborted) {
+        generation.endReason = reason;
+        controller.abort(reason);
+      }
+    };
+    const timer = setTimeout(() => end("timeout"), this.permissionTimeoutMs);
+    const abandoned = new Promise<undefined>((resolve) => {
+      controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+    const prompt: ClaudePermissionPrompt = { ...request, roomId: this.roomId, sessionId: this.sessionId ?? "" };
+    try {
+      const answer = await Promise.race([
+        Promise.resolve()
+          .then(() => this.resolvePermission!(prompt, controller.signal))
+          .catch((error: unknown) => {
+            this.logger.warn("claude_cli.resolve_permission_failed", { roomId: this.roomId, error: asErrorMessage(error) });
+            return undefined;
+          }),
+        abandoned,
+      ]);
+      // An answer landing after the request was given up on cannot reopen it.
+      if (controller.signal.aborted || generation.revoked) {
+        return { behavior: "deny", message: "This turn no longer waits for that decision." };
+      }
+      const decision = answer ?? { behavior: "deny", message: "The permission request was answered with nothing usable." };
+      end("settled");
+      return decision;
+    } finally {
+      clearTimeout(timer);
+      generation.permissions.delete(controller);
+    }
   }
 
   /**
@@ -662,4 +766,9 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
 /** Keeps a dying process's stderr out of the logs whole, and bounded. */
 function bounded(value: string, max = 2_000): string {
   return value.length <= max ? value : `${value.slice(0, max)}…`;
+}
+
+/** A permission request that will not be considered: denied, and flagged to the CLI. */
+function refused(message: string): McpToolResult {
+  return { ...encodePermissionDecision({ behavior: "deny", message }), isError: true };
 }

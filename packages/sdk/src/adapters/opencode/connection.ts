@@ -20,6 +20,8 @@ export interface Connection {
   readonly events: Promise<void>;
   /** Aborted when shutdown begins. */
   readonly closing: AbortController;
+  /** The name Band's tools were registered under, and are removed by. */
+  readonly mcpServerName: string;
 }
 
 export interface ConnectionOptions {
@@ -42,14 +44,15 @@ export function openConnection(
     ready: registerMcpBackend(client, backend, options).then(() => client),
     events: runEventLoop(client, closing.signal, options),
     closing,
+    mcpServerName: options.mcpServerName,
   };
 }
 
-export async function closeConnection(connection: Connection, mcpServerName: string): Promise<void> {
+export async function closeConnection(connection: Connection): Promise<void> {
   connection.closing.abort();
   // The client closes first, so a backend still starting can't register through it; that backend is stopped once it listens.
   try {
-    await closeClient(connection.client, mcpServerName);
+    await closeClient(connection.client, connection.mcpServerName);
   } finally {
     await (await connection.backend)?.stop();
   }

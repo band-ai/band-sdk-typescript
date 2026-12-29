@@ -8,10 +8,6 @@ export const OPENCODE_SYSTEM_NOTE = [
   "When you need approval or clarification, ask clearly and wait for the user's next room message.",
 ].join("\n");
 
-export function buildSessionTitle(prefix: string, agentName: string, roomId: string): string {
-  return `${prefix}: ${agentName || "Agent"} / ${roomId}`;
-}
-
 export function buildModelPayload(config: Required<OpencodeAdapterConfig>): Record<string, string> | undefined {
   if (!config.providerId || !config.modelId) {
     return undefined;

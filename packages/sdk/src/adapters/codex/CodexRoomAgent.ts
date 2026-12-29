@@ -23,6 +23,7 @@ import {
 } from "./appServerClient";
 import {
   extractTurnError,
+  parseModelListResponse,
   parseThreadItem,
   parseThreadResponse,
   parseTurnRef,
@@ -35,8 +36,14 @@ import type {
   TurnStartResponse,
   TurnStatus,
 } from "./appServerProtocol";
-import { extractLocalCommand, handleLocalCommand, type LocalCommandRoom } from "./localCommands";
-import type { CodexAdapterConfig, CodexAdapterOptions, CodexFactory } from "./options";
+import { extractLocalCommand } from "./localCommands";
+import {
+  CODEX_REASONING_EFFORTS,
+  type CodexAdapterConfig,
+  type CodexAdapterOptions,
+  type CodexFactory,
+  type CodexReasoningEffort,
+} from "./options";
 import { emitItemCompletedEvents, safeSendEvent } from "./roomEvents";
 import { handleServerRequest } from "./serverRequests";
 import { dynamicToolSpecs, extractThreadIdFromHistory, threadResumeParams, threadStartParams, type DynamicToolSpecs } from "./thread";
@@ -141,7 +148,14 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     if (config.enableLocalCommands) {
       const command = extractLocalCommand(message.content);
       if (command) {
-        const handled = await handleLocalCommand(command, this.localCommandRoom(message, tools, history, context.roomId));
+        const handled = await this.handleLocalCommand({
+          tools,
+          message,
+          roomId: context.roomId,
+          history,
+          command: command.command,
+          args: command.args,
+        });
         if (handled) {
           tools.turn.settle();
           return;
@@ -832,38 +846,168 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     return [{ id: message.senderId, handle: message.senderName ?? undefined }];
   }
 
-  private localCommandRoom(
-    message: PlatformMessage,
-    tools: TurnTools,
-    history: HistoryProvider,
-    roomId: string,
-  ): LocalCommandRoom {
-    return {
-      roomId,
+  private async handleLocalCommand(input: {
+    tools: TurnTools;
+    message: PlatformMessage;
+    history: HistoryProvider;
+    roomId: string;
+    command: string;
+    args: string;
+  }): Promise<boolean> {
+    const mention = this.currentMention(input.message);
+
+    switch (input.command) {
+      case "help":
+        await this.handleHelpCommand(input.tools, mention);
+        return true;
+      case "status":
+        await this.handleStatusCommand(input.tools, input.roomId, input.history, mention);
+        return true;
+      case "model":
+      case "models":
+        await this.handleModelCommand(input.tools, input.roomId, input.args, mention);
+        return true;
+      case "reasoning":
+        await this.handleReasoningCommand(input.tools, input.roomId, input.args, mention);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private async handleHelpCommand(tools: TurnTools, mention: MentionInput): Promise<void> {
+    await deliverNotice(
       tools,
-      mention: this.currentMention(message),
-      config: this.getConfig(roomId),
-      threadId: this.roomThreadIds.get(roomId) ?? extractThreadIdFromHistory(history.raw),
-      override: (change) => {
-        this.roomConfigOverrides.set(roomId, { ...this.roomConfigOverrides.get(roomId), ...change });
-      },
-      listModels: () => this.requestModelList(tools, roomId),
-    };
+      "Codex commands: `/status`, `/model`, `/models`, `/model list`, `/models list`, `/model <id>`, `/reasoning [low|medium|high|xhigh]`, `/help`.",
+      mention,
+    );
+  }
+
+  private async handleStatusCommand(
+    tools: TurnTools,
+    roomId: string,
+    history: HistoryProvider,
+    mention: MentionInput,
+  ): Promise<void> {
+    const roomConfig = this.getConfig(roomId);
+    const mappedThreadId = this.roomThreadIds.get(roomId) ?? extractThreadIdFromHistory(history.raw);
+    await deliverNotice(
+      tools,
+      [
+        "Codex status:",
+        `- selected_model: ${roomConfig.model ?? "default"}`,
+        `- room_id: ${roomId}`,
+        `- thread_id: ${mappedThreadId ?? "not mapped"}`,
+        `- approval_policy: ${String(roomConfig.approvalPolicy ?? "never")}`,
+        `- sandbox_mode: ${roomConfig.sandboxMode ?? "workspace-write"}`,
+        `- reasoning_effort: ${roomConfig.reasoningEffort ?? "default"}`,
+      ].join("\n"),
+      mention,
+    );
+  }
+
+  private async handleModelCommand(
+    tools: TurnTools,
+    roomId: string,
+    args: string,
+    mention: MentionInput,
+  ): Promise<void> {
+    const arg = args.trim();
+    if (!arg) {
+      const roomConfig = this.getConfig(roomId);
+      await deliverNotice(
+        tools,
+        `Current model: \`${roomConfig.model ?? "default"}\`. Use \`/model list\` or \`/model <id>\`.`,
+        mention,
+      );
+      return;
+    }
+
+    if (arg === "list" || arg === "ls") {
+      await this.handleModelListCommand(tools, roomId, mention);
+      return;
+    }
+
+    const overrides = this.roomConfigOverrides.get(roomId) ?? {};
+    overrides.model = arg;
+    this.roomConfigOverrides.set(roomId, overrides);
+    await deliverNotice(
+      tools,
+      `Model override set to \`${arg}\` for subsequent turns.`,
+      mention,
+    );
   }
 
   // The one local command that reaches Codex, and local commands run before
   // onMessage's failure catch — so it reports its own, or a `/model list`
   // against a downed app server stops every room.
-  private async requestModelList(tools: TurnTools, roomId: string): Promise<unknown> {
+  private async handleModelListCommand(tools: TurnTools, roomId: string, mention: MentionInput): Promise<void> {
+    let response: unknown;
     let client: CodexClientLike | null = null;
     try {
       client = await this.ensureClient();
-      return await client.request<unknown>("model/list", {});
+      response = await client.request<unknown>("model/list", {});
     } catch (error) {
       await this.evictOnTransportFailure(error, client);
       return reportTurnFailure(tools, agentFailure(this.provider, asErrorMessage(error)), this.logger, { roomId });
     }
+    const result = parseModelListResponse(response);
+    if (!result) {
+      await deliverNotice(tools, "Received an invalid model list from Codex.", mention);
+      return;
+    }
+    const visible = result.data.filter((entry) => !entry.hidden);
+    if (visible.length === 0) {
+      await deliverNotice(tools, "No visible models returned by Codex.", mention);
+      return;
+    }
+
+    await deliverNotice(
+      tools,
+      [
+        "Available models:",
+        ...visible.map((entry) => `- \`${entry.id}\`${entry.isDefault ? " (default)" : ""}`),
+      ].join("\n"),
+      mention,
+    );
   }
+
+  private async handleReasoningCommand(
+    tools: TurnTools,
+    roomId: string,
+    args: string,
+    mention: MentionInput,
+  ): Promise<void> {
+    const effort = args.trim().toLowerCase();
+    if (!effort) {
+      const roomConfig = this.getConfig(roomId);
+      await deliverNotice(
+        tools,
+        `Current reasoning effort: \`${roomConfig.reasoningEffort ?? "default"}\`. Use \`/reasoning ${CODEX_REASONING_EFFORTS.join("|")}\`.`,
+        mention,
+      );
+      return;
+    }
+
+    if (!(CODEX_REASONING_EFFORTS as readonly string[]).includes(effort)) {
+      await deliverNotice(
+        tools,
+        `Invalid reasoning effort \`${effort}\`. Valid values: ${CODEX_REASONING_EFFORTS.join(", ")}.`,
+        mention,
+      );
+      return;
+    }
+
+    const overrides = this.roomConfigOverrides.get(roomId) ?? {};
+    overrides.reasoningEffort = effort as CodexReasoningEffort;
+    this.roomConfigOverrides.set(roomId, overrides);
+    await deliverNotice(
+      tools,
+      `Reasoning effort set to \`${effort}\` for subsequent turns.`,
+      mention,
+    );
+  }
+
 }
 
 function loadCodexFactory(

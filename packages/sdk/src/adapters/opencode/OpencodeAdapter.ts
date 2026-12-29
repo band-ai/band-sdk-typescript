@@ -41,7 +41,7 @@ import {
 import { closeConnection, openConnection, type Connection } from "./connection";
 import { OPENCODE_DECISION_MESSAGES, formatQuestionPrompt } from "./messages";
 import { withDefaults, type OpencodeAdapterConfig, type OpencodeAdapterOptions } from "./options";
-import { OPENCODE_SYSTEM_NOTE, buildModelPayload, buildPromptParts, buildSessionTitle, buildTurnSystem } from "./prompt";
+import { OPENCODE_SYSTEM_NOTE, buildModelPayload, buildPromptParts, buildTurnSystem } from "./prompt";
 import {
   ASK_KIND,
   declinedAnswers,
@@ -379,7 +379,7 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     const connection = this.connection;
     this.connection = null;
     if (connection) {
-      await closeConnection(connection, this.config.mcpServerName);
+      await closeConnection(connection);
     }
   }
 
@@ -713,12 +713,12 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
         if (!(error instanceof HttpStatusError) || error.status !== 404) {
           throw error;
         }
-        session = await client.createSession({ title: buildSessionTitle(this.config.sessionTitlePrefix, this.agentName, roomState.roomId) });
+        session = await client.createSession({ title: this.buildSessionTitle(roomState.roomId) });
         created = true;
         needsHistoryReplay = true;
       }
     } else {
-      session = await client.createSession({ title: buildSessionTitle(this.config.sessionTitlePrefix, this.agentName, roomState.roomId) });
+      session = await client.createSession({ title: this.buildSessionTitle(roomState.roomId) });
       created = true;
       needsHistoryReplay = forceFreshSession && Boolean(priorSessionId);
     }
@@ -769,6 +769,10 @@ export class OpencodeAdapter extends SimpleAdapter<OpencodeSessionState, TurnToo
     this.abortAndAbandonSession(roomState);
     const failure = agentFailure(this.provider, "OpenCode timed out before completing the turn.", FAILURE_CODE_TIMEOUT);
     await this.reportTerminalFailure(roomState, failure);
+  }
+
+  private buildSessionTitle(roomId: string): string {
+    return `${this.config.sessionTitlePrefix}: ${this.agentName || "Agent"} / ${roomId}`;
   }
 
   // Best-effort aborts the room's current session server-side (see `abandon`)
