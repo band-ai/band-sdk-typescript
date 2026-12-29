@@ -9,7 +9,7 @@ import { BandACPClient, type PromptActivity } from "../../src/adapters/acp/clien
 import { observeNativeToolCalls } from "../../src/adapters/acp/toolCalls";
 import { MCP_SERVER_NAME } from "../../src/contracts/toolSchemas";
 import { createDeferred } from "../../src/core/deferred";
-import { trackNativeActivity } from "../../src/runtime/workingState";
+import { trackNativeActivity } from "../../src/runtime/turns/workingState";
 import { CallHolds } from "../support/utils/callHolds";
 import { RecordLog } from "../support/utils/recordLog";
 import { tmpRoot } from "../support/utils/tempWorkspace";

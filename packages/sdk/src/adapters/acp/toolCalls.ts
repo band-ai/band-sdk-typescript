@@ -3,7 +3,7 @@ import type { BandToolName } from "@band-ai/band-sdk-core";
 import type { ToolCallEndStatus } from "../../contracts/events";
 import { mcpToolSpelling, resolveBandToolName } from "../../contracts/toolSchemas";
 import type { Turn } from "../../core/turn";
-import type { NativeActivity } from "../../runtime/workingState";
+import type { NativeActivity } from "../../runtime/turns/workingState";
 import { asOptionalRecord } from "../../core/coercion";
 import type { CollectedChunk } from "./types";
 

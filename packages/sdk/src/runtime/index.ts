@@ -25,13 +25,13 @@ export {
 } from "./types";
 
 export { ContactEventHandler, HUB_ROOM_SYSTEM_PROMPT } from "./ContactEventHandler";
-export type { ExecutionState, ExecutionContextOptions } from "./ExecutionContext";
-export type { ExecutionHandler } from "./Execution";
+export type { ExecutionState, ExecutionContextOptions } from "./rooms/ExecutionContext";
+export type { ExecutionHandler } from "./rooms/Execution";
 export type { RuntimeLifecycleState, ExecutionLifecycleState } from "./lifecycle";
 
 export { AgentRuntime } from "./rooms/AgentRuntime";
-export { Execution } from "./Execution";
-export { ExecutionContext } from "./ExecutionContext";
+export { Execution } from "./rooms/Execution";
+export { ExecutionContext } from "./rooms/ExecutionContext";
 export { PlatformRuntime } from "./PlatformRuntime";
 export { RoomPresence } from "./rooms/RoomPresence";
 

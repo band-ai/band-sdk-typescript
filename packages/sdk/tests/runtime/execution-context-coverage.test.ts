@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_MAX_PAGES, DEFAULT_PAGE_SIZE } from "../../src/client/rest/pagination";
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
-import { ExecutionContext } from "../../src/runtime/ExecutionContext";
+import { ExecutionContext } from "../../src/runtime/rooms/ExecutionContext";
 import type { RestApi } from "../../src/client/rest/types";
 import { DEFAULT_CONTEXT_CACHE_TTL_SECONDS } from "../../src/runtime/types";
 import { FakeRestApi } from "../support/fakes/band/fakeRestApi";

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { MessageDelivery } from "../client/rest/messageDelivery";
-import type { MentionInput } from "../contracts/dtos";
+import type { MessageDelivery } from "../../client/rest/messageDelivery";
+import type { MentionInput } from "../../contracts/dtos";
 import {
   createToolExecutorError,
   isFailedToolOutput,
@@ -9,24 +9,24 @@ import {
   toolExecutionError,
   type AdapterToolsProtocol,
   type ToolExecutorError,
-} from "../contracts/protocols";
-import { SEND_MESSAGE_TOOL_NAME, carriesOperationIdArg, carriesOperationIdOption } from "../contracts/toolSchemas";
+} from "../../contracts/protocols";
+import { SEND_MESSAGE_TOOL_NAME, carriesOperationIdArg, carriesOperationIdOption } from "../../contracts/toolSchemas";
 import {
   DeliveryFailedError,
   DeliveryUnknownError,
   deliveryUnknownPublicationId,
   deliveryUnknownToolError,
   isDeliveryUnknownOutput,
-} from "../core/deliveryFailedError";
-import { asErrorMessage } from "../core/coercion";
-import { ValidationError, errorClassOf } from "../core/errors";
-import type { Logger } from "../core/logger";
-import { overrideTools } from "../core/overrideTools";
-import { bandToolOverrides } from "../core/turn";
-import { normalizeMentionHandle } from "./formatters";
-import { JournalPublicationError } from "./journal/errors";
-import { AdmissionGuardError } from "./journal/journalTools";
-import { OperationConflictError, OperationIdError, OperationRefusedError, OperationUnsupportedError } from "./journal/operations";
+} from "../../core/deliveryFailedError";
+import { asErrorMessage } from "../../core/coercion";
+import { ValidationError, errorClassOf } from "../../core/errors";
+import type { Logger } from "../../core/logger";
+import { overrideTools } from "../../core/overrideTools";
+import { bandToolOverrides } from "../../core/turn";
+import { normalizeMentionHandle } from "../formatters";
+import { JournalPublicationError } from "../journal/errors";
+import { AdmissionGuardError } from "../journal/journalTools";
+import { OperationConflictError, OperationIdError, OperationRefusedError, OperationUnsupportedError } from "../journal/operations";
 
 /** A keyed call's routine refusal: the journal already logged any it stored, so it is no unexpected break. */
 function isKeyedRefusal(error: unknown): error is Error {

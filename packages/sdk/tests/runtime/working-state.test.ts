@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { WorkingStateReporter, bindWorkingCycle, retainWorkingCycleUntil, reportToolActivity, endToolActivity, setPermissionActivity, reportMemoryActivity } from "../../src/runtime/workingState";
+import { WorkingStateReporter, bindWorkingCycle, retainWorkingCycleUntil, reportToolActivity, endToolActivity, setPermissionActivity, reportMemoryActivity } from "../../src/runtime/turns/workingState";
 import { overrideTools } from "../../src/core/overrideTools";
 import { trackTurn } from "../../src/core/turn";
 import { parseSessionConfig, WORKING_STATE_TTL_SECONDS } from "../../src/runtime/types";

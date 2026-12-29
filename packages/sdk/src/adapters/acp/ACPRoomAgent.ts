@@ -27,7 +27,7 @@ import { DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";
 import { withTimeout } from "../shared/withTimeout";
 import { abandon } from "../shared/abandon";
 import { observeNativeToolCalls, recordBandToolCalls } from "./toolCalls";
-import { trackNativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity } from "../../runtime/turns/workingState";
 import { FAILURE_CODE_TIMEOUT, agentFailure, reportTurnFailure } from "../../core/providerFailure";
 import { AcpSessionConfigError, asAcpJsonRpcError } from "./sessionConfigReconciliation";
 import { isBlankEventContent } from "../../contracts/chatEvents";

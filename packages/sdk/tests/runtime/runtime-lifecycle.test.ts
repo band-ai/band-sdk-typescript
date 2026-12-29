@@ -7,8 +7,8 @@ import { RuntimeStateError, ValidationError } from "../../src/core/errors";
 import { BandLink } from "../../src/platform/BandLink";
 import type { PlatformEvent } from "../../src/platform/events";
 import type { StreamingTransport, TopicHandlers } from "../../src/platform/streaming/transport";
-import { Execution } from "../../src/runtime/Execution";
-import { ExecutionContext, type ExecutionState } from "../../src/runtime/ExecutionContext";
+import { Execution } from "../../src/runtime/rooms/Execution";
+import { ExecutionContext, type ExecutionState } from "../../src/runtime/rooms/ExecutionContext";
 import { PlatformRuntime, type PlatformRuntimeOptions } from "../../src/runtime/PlatformRuntime";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
 import {
@@ -417,7 +417,7 @@ describe("lifecycle state machine", () => {
     const perTurnNames: ExecutionState[] = ["starting", "idle", "processing"];
     expect(lifecycleNames.filter((name) => perTurnNames.includes(name as ExecutionState))).toEqual([]);
 
-    const srcDir = join(__dirname, "../../src/runtime");
+    const srcDir = join(__dirname, "../../src/runtime/rooms");
     expect(readFileSync(join(srcDir, "Execution.ts"), "utf8")).toContain("@see ExecutionContext.state");
     expect(readFileSync(join(srcDir, "ExecutionContext.ts"), "utf8")).toContain("@see Execution.state");
   });

@@ -7,7 +7,7 @@ import { isToolExecutorError, toLegacyToolExecutorErrorMessage } from "../../src
 import { createDeferred } from "../../src/core/deferred";
 import { JournalPublicationError } from "../../src/runtime/journal/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { suppressToolActivity } from "../../src/runtime/workingState";
+import { suppressToolActivity } from "../../src/runtime/turns/workingState";
 import { SeededRestApi } from "../support/fakes/band/seededRestApi";
 import { createFacade, SpyRestApi } from "../support/fakes/band/spyRestApi";
 import { makeRoster } from "../support/utils/messages";

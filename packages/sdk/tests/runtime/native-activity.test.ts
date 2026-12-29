@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trackNativeActivity, type NativeActivity } from "../../src/runtime/workingState";
+import { trackNativeActivity, type NativeActivity } from "../../src/runtime/turns/workingState";
 import { scopedActivity } from "../support/utils/scopedActivity";
 
 /** What a turn publishes as `steps` drive its native activity, each delivered before the next. */

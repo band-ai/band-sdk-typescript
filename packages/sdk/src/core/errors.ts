@@ -50,7 +50,7 @@ export class RoomExecutionStoppedError extends BandSdkError {
  * loop — and every other room — running for these, where any other error
  * stops the whole runtime.
  *
- * The turn still fails: `PlatformRuntime` has already marked the message
+ * The turn still fails: the runtime has already marked the message
  * failed by the time one of these reaches the queue. What it must not do is
  * take the agent down with it, which is the right response to a broken
  * adapter and the wrong one to a single reply that could not be posted.

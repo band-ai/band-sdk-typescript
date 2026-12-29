@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DefaultPreprocessor } from "../../src/runtime/preprocessing/DefaultPreprocessor";
-import { ExecutionContext } from "../../src/runtime/ExecutionContext";
+import { ExecutionContext } from "../../src/runtime/rooms/ExecutionContext";
 import { BandLink } from "../../src/platform/BandLink";
 import type { MentionPayload } from "../../src/platform/events";
 import type { StreamingTransport } from "../../src/platform/streaming/transport";
