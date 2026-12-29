@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { OpenAIAdapter } from "../../../../src/index";
-import { hangsOnce } from "../../../testUtils";
+import { hangsOnce } from "../../../support/utils/hangingRequests";
 import { Agents } from "../../toolkit/agents";
 import { assertDeliveryStatus } from "../../toolkit/assertDelivery";
 import { DELIVERY_STATUS, observeAgent } from "../../toolkit/observeDelivery";

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { expect, onTestFinished } from "vitest";
 
 import { withTimeout } from "../../../src/adapters/shared/withTimeout";
-import { redactDiagnostics } from "../../support/redactDiagnostics";
+import { redactDiagnostics } from "../../support/live-report/redactDiagnostics";
 
 const CAPTURE_TIMEOUT_MS = 3_000;
 

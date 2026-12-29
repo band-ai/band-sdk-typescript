@@ -16,7 +16,7 @@ import {
   executeCustomTool,
   type CustomToolDef,
 } from "../../runtime/tools/customTools";
-import { asOptionalRecord } from "../shared/coercion";
+import { asOptionalRecord } from "../../core/coercion";
 import { DEFAULT_GEMINI_MODEL } from "../shared/geminiModel";
 import { reportProviderTurnFailure } from "../../core/providerFailure";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";

@@ -1,13 +1,68 @@
 # Test Layout
 
-Tests are intentionally kept mostly flat.
+Put a test in the folder for the area it covers:
 
-Rationale:
-- The SDK surface is broad but shallow; most test files map 1:1 to one adapter or one integration module.
-- A flat list keeps adapter parity checks quick to scan during releases.
-- Vitest startup/runtime is unaffected at this project size.
+| Folder | Covers |
+|---|---|
+| `adapters/` | framework adapters and their converters |
+| `runtime/` | agent, rooms, executions, tools; `runtime/journal/` also runs on macOS and Windows in CI |
+| `platform/` | `BandLink`, WebSocket transport, subscriptions |
+| `client/` | REST client |
+| `mcp/`, `linear/`, `core/` | the matching `src/` folder; `core/` also holds `config` and `contracts` |
+| `examples/` | the scripts in `packages/sdk/examples/` |
+| `packaging/` | public exports, import boundaries, the built package |
+| `repo-guards/` | repository-wide checks: old brand names, and the size and links of agent guidance |
+| `flows/` | a whole agent against a fake Band platform |
+| `support/` | fakes, contracts and test utilities, see [Find a helper](#find-a-helper) |
+| `fixtures/` | recorded data, its loader, and typed contracts; nothing a test starts |
 
-When this directory grows substantially beyond the current footprint, group by domain (`adapters/`, `runtime/`, `integrations/`) and keep `examples-*` tests together.
+CI runs `runtime/journal/` and `repo-guards/` by folder, so a test added there is picked up.
+
+## Find a helper
+
+`support/` is split by what a helper is. A helper that only makes sense for one
+folder's tests sits in that folder, as in `examples/support/`.
+
+| Folder | Holds |
+|---|---|
+| `support/fakes/band/` | stand-ins for the Band platform |
+| `support/fakes/agents/` | stand-ins for agent CLIs, servers and models |
+| `support/contracts/` | test suites several adapters must pass |
+| `support/child-programs/` | programs a test starts as a separate process |
+| `support/utils/` | small helpers, one concern per file |
+| `support/live-report/` | the reporter for live runs |
+
+The common ones. If yours is not here, look through the folder above before writing one.
+
+| You need | Start from (under `support/`) |
+|---|---|
+| A whole agent on a fake Band | `BandPlatform` in `fakes/band/bandPlatform.ts` |
+| The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
+| The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
+| A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
+| The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
+| A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
+| A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
+| Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
+| An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
+| Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
+| Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
+| A tool-calling model that records its requests | `CaptureToolCallingModel` in `fakes/agents/captureToolCallingModel.ts` |
+| To check that a turn ends correctly | `describeTurnOutcomeContract()` in `contracts/turnOutcomeContract.ts` |
+| To check that a failed post is reported | `describeDeliveryContract()` in `contracts/deliveryContract.ts` |
+| To check a tool-calling loop | `describeToolRoundContract()` in `contracts/toolRoundContract.ts` |
+| To wait for something to happen | `RecordLog` in `utils/recordLog.ts` |
+| To hold a call and order a race | `CallHolds` in `utils/callHolds.ts` |
+| A message, mention or roster | `utils/messages.ts` |
+| To assert a failed turn | `utils/failures.ts` |
+| A request that hangs until aborted | `utils/hangingRequests.ts` |
+| The activity an agent reported | `utils/activityReports.ts` |
+| A server on a free local port | `listenOnLoopback()` in `utils/loopback.ts` |
+| To compile a consumer against the built SDK | `utils/compileProof.ts` |
+| A temporary folder | `tmpRoot()` in `utils/tempWorkspace.ts` |
+| A spy logger | `makeLoggerSpy()` in `utils/loggerSpy.ts` |
+| Turn-journal files and faults | `utils/turnJournalSupport.ts` |
+| Recorded provider traffic | `../fixtures/claudeCaptures.ts`, `../fixtures/providerTraces.ts` |
 
 `tests/baseline/` is the live baseline suite: scenarios against the real Band
 platform, fanned out across every adapter in its registry, with a scenario ×
@@ -22,6 +77,6 @@ adapter scorecard. See [`baseline/README.md`](baseline/README.md).
 `tests/integration/` holds runnable scripts, excluded from the default `vitest run`
 (none of its files end in `.test.ts`/`.spec.ts`, vitest's default include pattern):
 - `pnpm build && npx tsx tests/integration/band-sdk-core-bundler.ts` — reads `dist/`, so build first; no secrets/network needed. Runs on every PR via `.github/workflows/ci.yml`'s `test` job.
-- `BAND_TRUEFORGE_LIVE_URLS=<url>,<url> pnpm exec vitest run tests/trueforge-live.test.ts` — runs `TrueForgeAdapter` against two disposable TrueForge replicas; the file says what they need.
-- `pnpm exec tsx tests/integration/activity-peer-compatibility.ts <claude-package> <letta-package> <opencode-package>` — compiles `fixtures/activityPeerContracts.ts` against extracted published packages. Minimum versions are Claude SDK 0.3.224, Letta 1.7.1 and OpenCode 1.3.0; the normal SDK typecheck checks the same fixture against installed peers.
-- `support/liveHarness.ts` — shared live-platform plumbing (provisioning, reaping, env loading) for the baseline suite and `scripts/`.
+- `BAND_TRUEFORGE_LIVE_URLS=<url>,<url> pnpm exec vitest run tests/adapters/trueforge-live.test.ts` — runs `TrueForgeAdapter` against two disposable TrueForge replicas; the file says what they need.
+- `pnpm exec tsx tests/integration/activity-peer-compatibility.ts <claude-package> <letta-package> <opencode-package>` — compiles `tests/fixtures/activityPeerContracts.ts` against extracted published packages. Minimum versions are Claude SDK 0.3.224, Letta 1.7.1 and OpenCode 1.3.0; the normal SDK typecheck checks the same fixture against installed peers.
+- `integration/support/liveHarness.ts` — shared live-platform plumbing (provisioning, reaping, env loading) for the baseline suite and `scripts/`.

@@ -1,6 +1,6 @@
 import type { Logger } from "../../core/logger";
 import { commandWords, stripLeadingMentions } from "../../runtime/formatters";
-import { asOptionalRecord, asString } from "../shared/coercion";
+import { asOptionalRecord, asString } from "../../core/coercion";
 import { DecisionRegistry, type Registration } from "../shared/decisions";
 import { OPENCODE_DECISION_MESSAGES } from "./messages";
 

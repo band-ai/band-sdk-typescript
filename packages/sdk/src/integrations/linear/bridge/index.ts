@@ -1,10 +1,10 @@
 export {
   completeLinearSession,
-  createLinearBridgeRuntime,
   getAgentSessionEventKey,
   handleAgentSessionEvent,
 } from "./handler";
-export type { LinearBridgeRuntime } from "./handler";
+export { createLinearBridgeRuntime } from "./runtime";
+export type { LinearBridgeRuntime } from "./runtime";
 export {
   StaleSessionGuard,
   isSessionStale,

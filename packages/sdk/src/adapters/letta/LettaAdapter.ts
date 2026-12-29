@@ -6,7 +6,7 @@ import { RuntimeStateError, UnsupportedFeatureError, rethrowIfRecoverableTurnFai
 import type { PlatformMessage } from "../../runtime/types";
 import { renderSystemPrompt } from "../../runtime/prompts";
 import { relayReply, type TurnTools } from "../../core/turn";
-import { asErrorMessage, asOptionalRecord, toWireString } from "../shared/coercion";
+import { asErrorMessage, asOptionalRecord, toWireString } from "../../core/coercion";
 import { selectCompleteExchanges } from "../shared/history";
 import { reportProviderTurnFailure } from "../../core/providerFailure";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";

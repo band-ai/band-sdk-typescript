@@ -9,8 +9,8 @@ import type { FrameworkAdapter, FrameworkAdapterInput } from "../../src/contract
 import { BandLink } from "../../src/platform/BandLink";
 import { PlatformRuntime } from "../../src/runtime";
 import { AgentRuntime } from "../../src/runtime/rooms/AgentRuntime";
-import { RecordLog } from "../testUtils";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "./support/bandPlatform";
+import { RecordLog } from "../support/utils/recordLog";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
 
 const USER = "user-1";
 const MENTION = `@[[${AGENT_ID}]]`;

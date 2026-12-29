@@ -37,7 +37,7 @@ Ask the user which paths to use if they have not already named them. Run both **
 - Env file for runs: repo root `.env.test` (`node --env-file=../../.env.test …` from `packages/sdk`).
 - Live provisioning: `BAND_API_KEY_USER` + `BAND_REST_URL` / `BAND_WS_URL` (see `loadLiveEnv()`).
 - A2A bridge smoke: start stub with `pnpm run examples:a2a-stub` when `A2A_AGENT_URL` points at it.
-- Docs: `AGENTS.md` (Example Files), per-folder `README.md`.
+- Docs: `AGENTS.md` (Examples), per-folder `README.md`.
 
 ## 2. Startup smoke (no LLM turn)
 

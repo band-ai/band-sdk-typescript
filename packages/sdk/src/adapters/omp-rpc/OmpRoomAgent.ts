@@ -11,7 +11,7 @@ import { buildSingleContextRegistrations, resolveSingleRoomTools, type McpToolRe
 import { renderSystemPrompt } from "../../runtime/prompts";
 import type { PlatformMessage } from "../../runtime/types";
 import { trackNativeActivity } from "../../runtime/workingState";
-import { asErrorMessage } from "../shared/coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { systemUpdateParts } from "../shared/conversationPrompt";
 import { framedReplay } from "../shared/historyReplay";
 import { assertPermissionTimeoutMs, DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";

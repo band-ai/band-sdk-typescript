@@ -21,7 +21,7 @@ description: "Band TypeScript SDK conventions for source, API design, comments, 
   `validateEventPayload`; do not recreate local payload rules.
 - Put shared auth, retry, and error handling at the common request boundary.
   Defaults must be predictable; new retries require a supported failure model.
-- Follow `AGENTS.md` for lifecycle ownership, central turn judgment, tools,
+- Follow `AGENTS.md` and the changed area's `AGENTS.md` for lifecycle ownership, central turn judgment, tools,
   REST wire shapes, and contact strategy. Preserve borrowed versus owned
   resources and release partially initialized owned resources on failure.
 

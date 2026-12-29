@@ -6,7 +6,7 @@ import type { MessagingTools } from "../../contracts/protocols";
 import type { Logger } from "../../core/logger";
 import { resolveLogger } from "../../core/logger";
 import type { PlatformMessage } from "../../runtime/types";
-import { asErrorMessage } from "../shared/coercion";
+import { asErrorMessage } from "../../core/coercion";
 import { reportTurnFailure, agentFailure, reportProviderTurnFailure } from "../../core/providerFailure";
 import { deliverReply } from "../../core/deliveryFailedError";
 import {

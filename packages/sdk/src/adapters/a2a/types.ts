@@ -1,6 +1,6 @@
 import type { HistoryConverter } from "../../contracts/protocols";
-import { asNonEmptyString } from "../shared/coercion";
-import { findLatestTaskMetadata } from "../shared/history";
+import { asNonEmptyString } from "../../core/coercion";
+import { findLatestTaskMetadata } from "../../converters/shared";
 
 export interface A2AAuth {
   apiKey?: string;

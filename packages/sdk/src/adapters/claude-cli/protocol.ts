@@ -13,7 +13,7 @@
 
 import type { McpServer } from "@agentclientprotocol/sdk";
 import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
-import { asOptionalRecord } from "../shared/coercion";
+import { asOptionalRecord } from "../../core/coercion";
 
 /** The transport name a `room.ready` identity reports for this protocol. */
 export const CLAUDE_PROTOCOL = "claude-stream-json";

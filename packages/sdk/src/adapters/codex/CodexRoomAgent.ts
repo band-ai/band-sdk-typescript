@@ -29,39 +29,38 @@ import {
   executeCustomTool,
   findCustomToolInIndex,
 } from "../../runtime/tools/customTools";
-import { asErrorMessage, asNonEmptyString, asOptionalRecord, asRecord, asString, toWireString } from "../shared/coercion";
+import { asErrorMessage, asNonEmptyString, asOptionalRecord, asRecord, asString, toWireString } from "../../core/coercion";
 import { FAILURE_CODE_TIMEOUT, ProviderTurnFailedError, agentFailure, reportTurnFailure, safeSendFailure } from "../../core/providerFailure";
 import { deliverNotice } from "../../core/deliveryFailedError";
-import { findLatestTaskMetadata, takeLast } from "../shared/history";
+import { findLatestTaskMetadata } from "../../converters/shared";
+import { takeLast } from "../shared/history";
 import {
   CodexAppServerStdioClient,
   CodexJsonRpcError,
   type CodexClientLike,
   type CodexRpcEvent,
 } from "./appServerClient";
+import {
+  extractTurnError,
+  parseDynamicToolCallParams,
+  parseModelListResponse,
+  parseThreadItem,
+  parseThreadResponse,
+  parseTurnRef,
+  parseTurnStartResponse,
+  toRpcParams,
+} from "./appServerParsers";
 import type {
   CodexApprovalPolicy,
   CodexReasoningSummary,
   CodexSandboxMode,
-  CommandExecutionItem,
-  ContextCompactionItem,
-  FileChangeItem,
-  ImageViewItem,
-  McpToolCallItem,
-  ModelListResponse,
-  PlanItem,
-  ReasoningItem,
-  ReviewModeItem,
   ThreadItem,
-  ThreadResumeResponse,
-  ThreadStartResponse,
-  TurnErrorInfo,
   TurnInterruptParams,
   TurnStartParams,
   TurnStartResponse,
   TurnStatus,
-  WebSearchItem,
 } from "./appServerProtocol";
+import { extractThoughtText, extractToolItem, isThoughtLikeItem, isToolLikeItem, toolItemName } from "./threadItems";
 
 export type {
   CodexApprovalPolicy,
@@ -120,20 +119,6 @@ export interface CodexAdapterOptions {
   factory?: CodexFactory;
   logger?: Logger;
 }
-
-type ToolLikeItem =
-  | CommandExecutionItem
-  | FileChangeItem
-  | McpToolCallItem
-  | WebSearchItem
-  | ImageViewItem
-  | { type: "collabAgentToolCall"; tool: string; prompt: string | null; agents?: unknown; result?: unknown };
-
-type ThoughtLikeItem =
-  | ReasoningItem
-  | PlanItem
-  | ContextCompactionItem
-  | ReviewModeItem;
 
 const SILENT_REPORTING_TOOLS = new Set([
   SEND_MESSAGE_TOOL_NAME,
@@ -549,7 +534,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
         }
 
         turnStatus = turn.status;
-        turnError = this.extractTurnError(turn.error);
+        turnError = extractTurnError(turn.error);
         break;
       }
     }
@@ -1129,7 +1114,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     };
 
     if (options.enableExecutionReporting && isToolLikeItem(item)) {
-      const [name, args, output] = this.extractToolItem(item);
+      const [name, args, output] = extractToolItem(item);
       await this.safeSendEvent(tools, JSON.stringify({
         name,
         args,
@@ -1144,88 +1129,11 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     }
 
     if (options.emitThoughtEvents && isThoughtLikeItem(item)) {
-      const thoughtText = this.extractThoughtText(item);
+      const thoughtText = extractThoughtText(item);
       if (thoughtText) {
         await this.safeSendEvent(tools, thoughtText, "thought", metadata);
       }
     }
-  }
-
-  private extractToolItem(item: ToolLikeItem): [string, Record<string, unknown>, string] {
-    const name = toolItemName(item);
-    if (item.type === "commandExecution") {
-      const args = {
-        command: item.command,
-        cwd: item.cwd,
-      };
-      const outputParts: string[] = [];
-      if (item.aggregatedOutput) {
-        outputParts.push(item.aggregatedOutput);
-      }
-      if (item.exitCode !== null) {
-        outputParts.push(`exit_code=${item.exitCode}`);
-      }
-      return [name, args, outputParts.join("\n") || item.status];
-    }
-
-    if (item.type === "fileChange") {
-      return [
-        name,
-        { files: item.changes.map((change) => change.path) },
-        item.status,
-      ];
-    }
-
-    if (item.type === "mcpToolCall") {
-      const args = asOptionalRecord(item.arguments) ?? {};
-      const output = item.result ?? item.error ?? "completed";
-      return [name, args, toWireString(output)];
-    }
-
-    if (item.type === "webSearch") {
-      return [name, { query: item.query }, toWireString(item.action ?? "completed")];
-    }
-
-    if (item.type === "imageView") {
-      return [name, { path: item.path }, "viewed"];
-    }
-
-    return [
-      name,
-      {
-        ...(item.prompt ? { prompt: item.prompt } : {}),
-        ...(item.agents ? { agents: item.agents } : {}),
-      },
-      toWireString(item.result ?? "completed"),
-    ];
-  }
-
-  private extractThoughtText(item: ThoughtLikeItem): string | null {
-    if (item.type === "reasoning") {
-      const summary = item.summary
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0)
-        .join("\n");
-      if (summary) {
-        return summary;
-      }
-
-      const content = item.content
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0)
-        .join("\n");
-      return content || null;
-    }
-
-    if (item.type === "plan") {
-      return item.text || "(plan)";
-    }
-
-    if (item.type === "contextCompaction") {
-      return "Context compaction performed";
-    }
-
-    return item.text ?? item.review ?? `Review mode: ${item.type}`;
   }
 
   private async emitTurnOutcome(input: {
@@ -1287,18 +1195,6 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
       : safeSendFailure(tools, failure, this.logger, { roomId });
     await Promise.all([failureReport, deliverNotice(tools, replyText, mention)]);
     throw new ProviderTurnFailedError(failure);
-  }
-
-  private extractTurnError(error: TurnErrorInfo | null | undefined): string {
-    if (!error) {
-      return "";
-    }
-
-    if (typeof error.additionalDetails === "string" && error.additionalDetails.trim()) {
-      return `${error.message}: ${error.additionalDetails}`;
-    }
-
-    return error.message;
   }
 
   private currentMention(message: PlatformMessage): MentionInput {
@@ -1487,39 +1383,6 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
 
 }
 
-function isToolLikeItem(item: ThreadItem): item is ToolLikeItem {
-  return [
-    "commandExecution",
-    "fileChange",
-    "mcpToolCall",
-    "webSearch",
-    "imageView",
-    "collabAgentToolCall",
-  ].includes(item.type);
-}
-
-/** The activity name of a tool item; it needs only the item's identity, so it is valid before the item completes. */
-function toolItemName(item: ToolLikeItem): string {
-  switch (item.type) {
-    case "commandExecution": return "exec";
-    case "fileChange": return "file_edit";
-    case "mcpToolCall": return `mcp:${item.server}/${item.tool}`;
-    case "webSearch": return "web_search";
-    case "imageView": return "view_image";
-    default: return `collab:${item.tool}`;
-  }
-}
-
-function isThoughtLikeItem(item: ThreadItem): item is ThoughtLikeItem {
-  return [
-    "reasoning",
-    "plan",
-    "contextCompaction",
-    "enteredReviewMode",
-    "exitedReviewMode",
-  ].includes(item.type);
-}
-
 function extractLocalCommand(
   content: string,
 ): { command: string; args: string } | null {
@@ -1586,13 +1449,6 @@ function loadCodexFactory(
   };
 }
 
-const TURN_STATUS_VALUES = new Set<TurnStatus>([
-  "completed",
-  "interrupted",
-  "failed",
-  "inProgress",
-]);
-
 function isCodexToolOutputError(value: unknown): boolean {
   return isToolExecutorError(value) || isStructuredToolFailure(value);
 }
@@ -1633,182 +1489,4 @@ function normalizeCustomToolError(
     message: asErrorMessage(error),
     toolName,
   };
-}
-
-function toRpcParams(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Codex RPC params must be an object");
-  }
-  return value as Record<string, unknown>;
-}
-
-function parseDynamicToolCallParams(
-  value: unknown,
-): {
-  threadId: string;
-  turnId: string;
-  callId: string;
-  tool: string;
-  arguments: Record<string, unknown>;
-} | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const threadId = asNonEmptyString(record.threadId);
-  const turnId = asNonEmptyString(record.turnId);
-  const callId = asNonEmptyString(record.callId);
-  const tool = asNonEmptyString(record.tool);
-  if (!threadId || !turnId || !callId || !tool) {
-    return null;
-  }
-
-  return {
-    threadId,
-    turnId,
-    callId,
-    tool,
-    arguments: asOptionalRecord(record.arguments) ?? {},
-  };
-}
-
-function parseThreadItem(value: unknown): ThreadItem | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const type = asNonEmptyString(record.type);
-  if (!type) {
-    return null;
-  }
-  const id = asNonEmptyString(record.id);
-  return {
-    ...record,
-    type,
-    ...(id ? { id } : {}),
-  };
-}
-
-function parseTurnErrorInfo(value: unknown): TurnErrorInfo | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  if (typeof value === "string") {
-    const message = value.trim();
-    if (!message) {
-      return null;
-    }
-    return { message, additionalDetails: null };
-  }
-
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const message = asNonEmptyString(record.message);
-  if (!message) {
-    return null;
-  }
-
-  return {
-    message,
-    additionalDetails: asNonEmptyString(record.additionalDetails) ?? null,
-  };
-}
-
-function parseTurnStatus(value: unknown): TurnStatus | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  return TURN_STATUS_VALUES.has(value as TurnStatus)
-    ? (value as TurnStatus)
-    : null;
-}
-
-function parseTurnRef(value: unknown): {
-  id: string;
-  status: TurnStatus;
-  error: TurnErrorInfo | null;
-} | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const id = asNonEmptyString(record.id);
-  const status = parseTurnStatus(record.status);
-  if (!id || !status) {
-    return null;
-  }
-
-  return {
-    id,
-    status,
-    error: parseTurnErrorInfo(record.error),
-  };
-}
-
-function parseTurnStartResponse(value: unknown): TurnStartResponse | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const turn = parseTurnRef(record.turn);
-  if (!turn) {
-    return null;
-  }
-  return { turn };
-}
-
-function parseThreadResponse(value: unknown): ThreadStartResponse | ThreadResumeResponse | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  const thread = asOptionalRecord(record.thread);
-  if (!thread) {
-    return null;
-  }
-  const threadId = asNonEmptyString(thread.id);
-  const model = asNonEmptyString(record.model);
-  if (!threadId || !model) {
-    return null;
-  }
-
-  return {
-    thread: { id: threadId },
-    model,
-  };
-}
-
-function parseModelListResponse(value: unknown): ModelListResponse | null {
-  const record = asOptionalRecord(value);
-  if (!record) {
-    return null;
-  }
-  if (!Array.isArray(record.data)) {
-    return null;
-  }
-
-  const data = record.data
-    .map((entry) => {
-      const item = asOptionalRecord(entry);
-      if (!item) {
-        return null;
-      }
-      const id = asNonEmptyString(item.id);
-      if (!id) {
-        return null;
-      }
-      return {
-        id,
-        displayName: asNonEmptyString(item.displayName) ?? id,
-        description: asNonEmptyString(item.description) ?? "",
-        hidden: item.hidden === true,
-        isDefault: item.isDefault === true,
-      };
-    })
-    .filter((entry): entry is ModelListResponse["data"][number] => entry !== null);
-
-  return { data };
 }

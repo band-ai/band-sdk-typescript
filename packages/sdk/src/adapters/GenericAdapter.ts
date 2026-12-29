@@ -2,7 +2,7 @@ import { SimpleAdapter } from "../core/simpleAdapter";
 import { rethrowIfRecoverableTurnFailure } from "../core/errors";
 import type { TurnTools } from "../core/turn";
 import type { HistoryProvider, PlatformMessage } from "../runtime/types";
-import { asErrorMessage } from "./shared/coercion";
+import { asErrorMessage } from "../core/coercion";
 import { deliverReply } from "../core/deliveryFailedError";
 import { overrideTools } from "../core/overrideTools";
 import { agentFailure, reportTurnFailure } from "../core/providerFailure";

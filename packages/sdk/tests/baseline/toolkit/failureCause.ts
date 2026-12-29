@@ -4,7 +4,7 @@
  * below was reported by a provider in a nightly run. Anything else stays `unclassified`. A cause never changes a
  * verdict.
  */
-import { redactDiagnosticText } from "../../support/redactDiagnostics";
+import { redactDiagnosticText } from "../../support/live-report/redactDiagnostics";
 
 export const FAILURE_CAUSE = { billing: "billing", provider: "provider", unclassified: "unclassified" } as const;
 

@@ -6,7 +6,7 @@ import { isFailedToolOutput, type AdapterToolsProtocol } from "../../contracts/p
 import { parseToolPayload } from "../../converters/shared";
 import { renderSystemPrompt, withMemoryGuidance } from "../../runtime/prompts";
 import type { HistoryProvider, PlatformMessage } from "../../runtime/types";
-import { asErrorMessage, asOptionalRecord, asRecord } from "../shared/coercion";
+import { asErrorMessage, asOptionalRecord, asRecord } from "../../core/coercion";
 import { reportProviderTurnFailure } from "../../core/providerFailure";
 import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import { takeLast } from "../shared/history";

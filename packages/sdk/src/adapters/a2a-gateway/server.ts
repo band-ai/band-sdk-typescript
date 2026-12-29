@@ -11,7 +11,7 @@ import type {
 } from "./types";
 import { buildStatusEvent } from "./statusEvent";
 import { buildGatewayFailureMetadata } from "./failure";
-import { asNonEmptyString } from "../shared/coercion";
+import { asNonEmptyString } from "../../core/coercion";
 import type { Logger } from "../../core/logger";
 import { resolveLogger } from "../../core/logger";
 

@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { EXIT_FAILED } from "../../src/channel";
 import { WS_URL_ENV } from "../../src/config";
-import { AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/flows/support/bandPlatform";
-import { FakePhoenixPeer } from "../../../../packages/sdk/tests/fakePhoenixPeer";
+import { AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/support/fakes/band/bandPlatform";
+import { FakePhoenixPeer } from "../../../../packages/sdk/tests/support/fakes/band/fakePhoenixPeer";
 import { ClaudeCodeSession } from "./support/claudeCode";
 
 const USER = "user-1";

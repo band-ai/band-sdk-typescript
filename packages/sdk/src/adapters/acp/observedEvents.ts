@@ -1,7 +1,7 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk"
 
 import type { AgentEventListener } from "../../contracts/events"
-import { asNonEmptyString, asOptionalRecord } from "../shared/coercion"
+import { asNonEmptyString, asOptionalRecord } from "../../core/coercion"
 import { extractToolOutput, type ToolCallFrame } from "./client"
 import { isTerminalToolStatus, mcpInvocationName } from "./toolCalls"
 import type { CollectedChunk } from "./types"

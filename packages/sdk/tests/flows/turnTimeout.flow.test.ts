@@ -11,8 +11,8 @@ import type { FrameworkAdapter } from "../../src/contracts/protocols";
 import { FAILURE_EVENT_TYPE } from "../../src/contracts/protocols";
 import { FAILURE_CODE_TIMEOUT } from "../../src/core/providerFailure";
 import { AnthropicAdapter, GeminiAdapter, OpenAIAdapter, VercelAISDKAdapter } from "../../src/index";
-import { SHORT_TURN_TIMEOUT_MS, hangUntilAborted } from "../testUtils";
-import { AGENT_ID, BandPlatform, person } from "./support/bandPlatform";
+import { hangUntilAborted, SHORT_TURN_TIMEOUT_MS } from "../support/utils/hangingRequests";
+import { AGENT_ID, BandPlatform, person } from "../support/fakes/band/bandPlatform";
 
 const USER = "user-1";
 const REPLY = "back to normal";
