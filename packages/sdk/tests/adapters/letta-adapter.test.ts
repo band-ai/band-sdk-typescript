@@ -1007,7 +1007,12 @@ describe("LettaAdapter", () => {
   it.each([
     { senderName: "Alice", content: "@[[user-id]] hello there", expected: "[Alice]: hello there" },
     { senderName: null, content: "@[[user-id]] hello there", expected: "hello there" },
-  ])("names the live message after its sender when there is one (sender: $senderName)", async ({ senderName, content, expected }) => {
+    { senderName: null, content: "ask @[[a]] and @[[b]] to look", expected: "ask  and  to look" },
+    { senderName: null, content: "@[[a@[[b]] nested", expected: "nested" },
+    { senderName: null, content: "@[[never closed", expected: "@[[never closed" },
+    { senderName: null, content: "@[[]] empty and @[[a]b]] broken", expected: "@[[]] empty and @[[a]b]] broken" },
+    { senderName: null, content: "@[[a]x @[[b]] after a broken one", expected: "@[[a]x  after a broken one" },
+  ])("sends \"$content\" as \"$expected\" (sender: $senderName)", async ({ senderName, content, expected }) => {
     const client = new FakeLettaClient();
     client.responseBatches.push(assistantResponse("Got it"));
     const adapter = new LettaAdapter({ clientFactory: async () => client });

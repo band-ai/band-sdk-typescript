@@ -467,6 +467,16 @@ describe("OpenCode in a Band room", () => {
     expect(prompt!.body.system).toEqual(expect.stringContaining(`Current requester id: ${OWNER}`));
   });
 
+  it("reaches OpenCode's routes when the base URL is written with trailing slashes", async () => {
+    await using server = await FakeOpencodeServer.start();
+    await using session = await opencodeRoom({ baseUrl: `${server.url}//` }, { server });
+    await session.start((turn) => turn.answer("Done."));
+    await session.room.nextMessage((posted) => posted.content === "Done.");
+
+    expect(server.requestsTo("POST", /^\/session$/)).toHaveLength(1);
+    expect(server.requestsTo("POST", /^\/\//)).toEqual([]);
+  });
+
   it("ignores what a finished turn's session sends once the turn is over", async () => {
     await using session = await opencodeRoom({ enableExecutionReporting: true });
     const { room, server } = session;
