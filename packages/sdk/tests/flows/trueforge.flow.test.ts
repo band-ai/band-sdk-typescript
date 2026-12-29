@@ -11,10 +11,10 @@ import { NO_REPLY_TOOL_NAME, SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/
 import { createDeferred } from "../../src/core/deferred";
 import { ValidationError } from "../../src/core/errors";
 import { freePort } from "../support/loopback";
-import { expectMcpServerStopped, MISSING_REPLY, type ReportedFailure } from "../testUtils";
-import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../turnOutcomeContract";
-import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "./support/bandPlatform";
-import { FakeSession, FakeTrueForgeServer, FakeTurn, type AgentScript } from "./support/fakeTrueForgeServer";
+import { expectMcpServerStopped, MISSING_REPLY, type ReportedFailure } from "../support/testUtils";
+import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, type TurnScript } from "../support/turnOutcomeContract";
+import { AGENT_ID, BandPlatform, person, type Outcome, type RecordingRestApi } from "../support/bandPlatform";
+import { FakeSession, FakeTrueForgeServer, FakeTurn, type AgentScript } from "../support/fakeTrueForgeServer";
 
 const OWNER = "owner";
 const PEOPLE = [OWNER, "guest"].map(person);

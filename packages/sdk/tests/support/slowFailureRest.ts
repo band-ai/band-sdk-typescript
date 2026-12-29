@@ -1,6 +1,6 @@
 import { createDeferred } from "../../src/core/deferred";
 import { FAILURE_EVENT_TYPE } from "../../src/contracts/protocols";
-import { RecordingRestApi } from "../flows/support/bandPlatform";
+import { RecordingRestApi } from "./bandPlatform";
 
 /** A slow network for the failure event only: the provider is already done while its failure is still being delivered. */
 export class SlowFailureRest extends RecordingRestApi {

@@ -14,7 +14,7 @@ import type { MessageCreatedPayload } from "../../../src/platform/events";
 import { roomTopics } from "../../../src/platform/roomTopics";
 import { PhoenixChannelsTransport } from "../../../src/platform/streaming/PhoenixChannelsTransport";
 import { deleteRoomsBulk } from "../../integration/support/liveHarness";
-import { RecordLog } from "../../testUtils";
+import { RecordLog } from "../../support/testUtils";
 import type { AgentIdentity } from "./agents";
 import { debugLogger } from "./debugLogger";
 import { liveRun, releasedWithTest, warnTeardown } from "./liveRun";

@@ -1,7 +1,7 @@
 import { onTestFinished, vi } from "vitest";
 import { BandLink } from "../../src/platform/BandLink";
 import type { Activity } from "../../src/contracts/activity";
-import { RecordLog } from "../testUtils";
+import { RecordLog } from "./testUtils";
 
 export interface RuntimeActivityReport {
   roomId: string;

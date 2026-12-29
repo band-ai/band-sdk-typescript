@@ -51,7 +51,7 @@ turn serialization. Use named `<Framework>AdapterOptions` and
    releases their work. Use structured `Logger` context.
 5. Read `README.md#turn-outcome`. `SimpleAdapter.onEvent` owns central judgment;
    use `sendNotice` for adapter-authored text and `relayReply` for model final
-   text. Register in `packages/sdk/tests/turnOutcomeContract.ts` under
+   text. Register in `packages/sdk/tests/support/turnOutcomeContract.ts` under
    `TURN_OUTCOME_ADAPTERS` or a justified `TURN_OUTCOME_EXEMPT` entry.
 6. Register supported live behavior in
    `packages/sdk/tests/baseline/toolkit/adapters.ts` following

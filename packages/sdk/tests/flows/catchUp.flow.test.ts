@@ -12,8 +12,8 @@ import { RecoverableTurnError } from "../../src/core/errors";
 import type { FrameworkAdapter, FrameworkAdapterInput } from "../../src/contracts/protocols";
 import { PlatformRuntime } from "../../src/runtime";
 import { createDeferred } from "../../src/core/deferred";
-import { RecordLog } from "../testUtils";
-import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "./support/bandPlatform";
+import { RecordLog } from "../support/testUtils";
+import { AGENT_API_KEY, AGENT_ID, BandPlatform, person } from "../support/bandPlatform";
 
 const USER = "user-1";
 const MENTION = `@[[${AGENT_ID}]]`;

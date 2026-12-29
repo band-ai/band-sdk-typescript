@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BOARD_TOOL } from "../../src/board";
 import { CONNECT_TOOL, TOOL } from "../../src/tools";
-import { AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/flows/support/bandPlatform";
-import { FakePhoenixPeer } from "../../../../packages/sdk/tests/fakePhoenixPeer";
+import { AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/support/bandPlatform";
+import { FakePhoenixPeer } from "../../../../packages/sdk/tests/support/fakePhoenixPeer";
 import { WS_URL_ENV } from "../../src/config";
 import { pick } from "../support/channelClient";
 import { ClaudeCodeSession, linkTo, AGENT_NAME } from "./support/claudeCode";

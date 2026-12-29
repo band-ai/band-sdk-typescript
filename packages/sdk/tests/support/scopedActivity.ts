@@ -6,7 +6,7 @@ import type { Activity } from "../../src/contracts/activity";
 import type { AgentToolsCapabilities } from "../../src/contracts/protocols";
 import type { AgentToolsRestApi } from "../../src/client/rest/types";
 import { createDeferred } from "../../src/core/deferred";
-import { FakeRestApi, RecordLog } from "../testUtils";
+import { FakeRestApi, RecordLog } from "./testUtils";
 
 export async function scopedActivity(rest: AgentToolsRestApi = new FakeRestApi(), capabilities?: Partial<AgentToolsCapabilities>) {
   const reports = new RecordLog<Activity | false>();

@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { json } from "node:stream/consumers";
 
-import { RecordLog } from "../testUtils";
+import { RecordLog } from "./testUtils";
 import { listenOnLoopback } from "./loopback";
 
 export interface ModelMessage {

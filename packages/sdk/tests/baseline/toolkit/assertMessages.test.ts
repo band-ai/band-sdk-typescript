@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MessageCreatedPayload } from "../../../src/platform/events";
-import { RecordLog } from "../../testUtils";
+import { RecordLog } from "../../support/testUtils";
 import { assertMessageCount, assertReplied, assertReplyContains, assertToolFired } from "./assertMessages";
 import { MESSAGE_TYPE, REPLY_WAIT, type ReplyWait, type ToolCallEvent } from "./observeMessages";
 

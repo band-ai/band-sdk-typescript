@@ -13,11 +13,11 @@ import { ClaudeSDKAdapter } from "../../src/adapters/claude-sdk";
 import { ToolCallingAdapter } from "../../src/adapters/tool-calling";
 import type { MentionInput, ParticipantRecord } from "../../src/contracts/dtos";
 import type { FrameworkAdapter } from "../../src/contracts/protocols";
-import { CaptureToolCallingModel } from "../helpers/captureToolCallingModel";
-import { createFakeGoogleAdkSdk } from "../helpers/fakeGoogleAdkSdk";
-import { AGENT_HANDLE, AGENT_ID, BandPlatform, person, RecordingRestApi } from "./support/bandPlatform";
-import { FakeCursorAgent } from "./support/fakeCursorAgent";
-import { tmpRoot } from "../testUtils";
+import { CaptureToolCallingModel } from "../support/captureToolCallingModel";
+import { createFakeGoogleAdkSdk } from "../support/fakeGoogleAdkSdk";
+import { AGENT_HANDLE, AGENT_ID, BandPlatform, person, RecordingRestApi } from "../support/bandPlatform";
+import { FakeCursorAgent } from "../support/fakeCursorAgent";
+import { tmpRoot } from "../support/testUtils";
 
 const USER = "user-1";
 const EARLIER = "what do you remember about me";

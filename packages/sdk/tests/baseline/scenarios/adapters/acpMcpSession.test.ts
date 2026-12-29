@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ACPClientAdapter } from "../../../../src/adapters/acp";
 import { MCP_SERVER_NAME, type ToolName } from "../../../../src/contracts/toolSchemas";
 import { ACP_SESSION_EVENT } from "../../../../src/converters/acp-client";
-import { tmpRoot } from "../../../testUtils";
+import { tmpRoot } from "../../../support/testUtils";
 import { Agents } from "../../toolkit/agents";
 import { assertReplied } from "../../toolkit/assertMessages";
 import { eventsFrom, MESSAGE_TYPE, observeRoom } from "../../toolkit/observeMessages";

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
-import { BandPlatform } from "./support/bandPlatform";
+import { BandPlatform } from "../support/bandPlatform";
 
 /** Ported from band-sdk-python/tests/identifiers.py; these are unsafe route segments. */
 const INVALID_IDS = ["", " ", "\t", "\n", " id", "id ", "id\n", ".", "..", "/", "\\", "?", "#", "%2F", "%23", "../memories/", "id?x=1", "id#x", "id\0", "é"];

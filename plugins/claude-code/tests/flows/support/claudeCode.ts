@@ -13,7 +13,7 @@ import type { ChannelPush } from "../../../src/adapter";
 import type { LinkFactory } from "../../../src/agentSession";
 import { runChannel, type RunChannelOptions } from "../../../src/channel";
 import { AGENT_SELECT_ENV } from "../../../src/config";
-import { AGENT_API_KEY, AGENT_HANDLE, AGENT_ID, type BandPlatform } from "../../../../../packages/sdk/tests/flows/support/bandPlatform";
+import { AGENT_API_KEY, AGENT_HANDLE, AGENT_ID, type BandPlatform } from "../../../../../packages/sdk/tests/support/bandPlatform";
 import { callTool, ChannelClient, type ToolReply } from "../../support/channelClient";
 import { ClaudeCodeDirs } from "../../support/claudeCodeDirs";
 

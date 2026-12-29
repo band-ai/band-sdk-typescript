@@ -32,12 +32,12 @@ not establish correctness.
 ## Layout and reusable boundaries
 
 Read `packages/sdk/tests/README.md` and the affected package's Vitest config.
-SDK tests use Vitest `describe`/`it` and are mostly flat `*.test.ts` files;
+SDK tests use Vitest `describe`/`it` and live in a folder per `src/` area;
 there is no one-class-per-file rule. Keep tests grouped by behavior and helpers
 separate when sharing them makes the scenario clearer.
 
-Reuse `packages/sdk/tests/testUtils.ts` and nearby support modules.
-`tests/flows/support/bandPlatform.ts` (relative to the SDK package) drives the
+Reuse `packages/sdk/tests/support/testUtils.ts` and nearby support modules.
+`tests/support/bandPlatform.ts` (relative to the SDK package) drives the
 real runtime, BandLink, Execution and AgentTools with the network replaced;
 its `CallHolds` and `RecordLog` support realistic multi-component flows.
 `FakeAgentTools` is useful at an adapter's platform seam, but is not proof of
@@ -69,7 +69,7 @@ repeated/cancelled/restarted flows without introducing a new test framework.
 ## Consumer and platform checks
 
 Repository-wide content guards scan tracked guidance and documentation outside
-package directories. Run the C6/C7 guard files selected by the packaging job in
+package directories. Run the brand guards (`tests/brand-guards`) selected by the packaging job in
 `.github/workflows/ci.yml` for relevant prose changes; path-filtered SDK checks
 alone do not establish that these invariants passed. The full SDK suite is not
 required solely for prose changes.

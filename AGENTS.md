@@ -152,7 +152,7 @@ Tool schemas live in `packages/sdk/src/contracts/toolSchemas.ts` (`TOOL_MODELS`)
 adapters must not duplicate judgment. Post adapter-authored text with
 `sendNotice` and relay model final text through `relayReply`. Read
 [turn outcome](README.md#turn-outcome) before changing turn settlement or
-reply behavior. `packages/sdk/tests/turnOutcomeContract.ts` registers adapter
+reply behavior. `packages/sdk/tests/support/turnOutcomeContract.ts` registers adapter
 coverage and explicit exemptions.
 
 ## REST Client API Pattern
@@ -475,7 +475,9 @@ Rules:
 
 ```
 packages/sdk/tests/
-├── *.test.ts          # Unit tests (per adapter, runtime, tools, MCP, Linear, etc.)
+├── <area>/            # Tests for one area, named after its `src/` folder (adapters, runtime, client, ...)
+├── flows/             # Whole-agent flows against a fake Band platform
+├── support/           # Shared helpers, fakes and contracts (`testUtils.ts`, `bandPlatform.ts`, ...)
 ├── baseline/          # Live baseline E2E: adapter registry, toolkit, scenarios, scorecard
 └── integration/       # Runnable scripts (the core bundler check) and shared live-platform plumbing
 ```

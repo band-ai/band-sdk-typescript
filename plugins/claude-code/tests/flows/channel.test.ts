@@ -12,7 +12,7 @@ import { CHANNEL_CAPABILITY, EXIT_OK } from "../../src/channel";
 import { CHANNEL_INSTRUCTIONS } from "../../src/prompt";
 import type { FoundRoom } from "../../src/rooms";
 import { TOOL } from "../../src/tools";
-import { AGENT_HANDLE, AGENT_ID, BandPlatform } from "../../../../packages/sdk/tests/flows/support/bandPlatform";
+import { AGENT_HANDLE, AGENT_ID, BandPlatform } from "../../../../packages/sdk/tests/support/bandPlatform";
 import type { ToolReply } from "../support/channelClient";
 import { it, OWNER, PEER, PEER_AGENT, PEER_HANDLE, PEOPLE, ROOM, USER } from "./support/band";
 import { ClaudeCodeSession, linkTo } from "./support/claudeCode";

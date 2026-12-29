@@ -10,9 +10,9 @@ import { GenericAdapter } from "../../src/adapters/GenericAdapter";
 import { isToolExecutorError, type AdapterToolsProtocol, type FrameworkAdapter } from "../../src/contracts/protocols";
 import { SEND_MESSAGE_TOOL_NAME } from "../../src/contracts/toolSchemas";
 import { DeliveryFailedError, DeliveryUnknownError, deliverReply } from "../../src/core/deliveryFailedError";
-import { tmpRoot } from "../testUtils";
-import { IDENTITY } from "../turnJournalSupport";
-import { AGENT_ID, BandPlatform, person, RecordingRestApi } from "./support/bandPlatform";
+import { tmpRoot } from "../support/testUtils";
+import { IDENTITY } from "../support/turnJournalSupport";
+import { AGENT_ID, BandPlatform, person, RecordingRestApi } from "../support/bandPlatform";
 
 const ADA = person("ada");
 const BEN = person("ben");

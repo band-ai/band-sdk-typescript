@@ -1,9 +1,9 @@
 import { onTestFinished } from "vitest";
 import type { Activity } from "../../src/contracts/activity";
 import type { FrameworkAdapter } from "../../src/contracts/protocols";
-import { BandPlatform, person } from "../flows/support/bandPlatform";
+import { BandPlatform, person } from "./bandPlatform";
 import { recordRuntimeActivity, type RuntimeActivityReport } from "./activityReports";
-import type { RecordLog } from "../testUtils";
+import type { RecordLog } from "./testUtils";
 import { SlowFailureRest } from "./slowFailureRest";
 
 const HEARTBEAT = { enableWorkingState: true, workingKeepAliveSeconds: 0.02, workingRequestTimeoutSeconds: 0.01 };

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT_OK } from "../../src/channel";
 import { SESSION_TEXT } from "../../src/sessions";
 import { CONNECT_TOOL } from "../../src/tools";
-import { AGENT_HANDLE, AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/flows/support/bandPlatform";
+import { AGENT_HANDLE, AGENT_ID, BandPlatform, person } from "../../../../packages/sdk/tests/support/bandPlatform";
 import { pick } from "../support/channelClient";
 import { AGENT_NAME, ClaudeCodeSession, linkTo, SESSION_ID } from "./support/claudeCode";
 

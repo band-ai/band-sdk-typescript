@@ -4,7 +4,7 @@ import { BandClient } from "@band-ai/rest-client";
 import { ActivityCapability } from "../../src/client/rest/activityCapability";
 import { FernRestAdapter } from "../../src/client/rest/FernRestAdapter";
 import { RestFacade } from "../../src/client/rest/RestFacade";
-import { RecordLog } from "../testUtils";
+import { RecordLog } from "./testUtils";
 
 export interface ActivityRequest {
   request: IncomingMessage;

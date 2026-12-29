@@ -6,7 +6,7 @@ import { MessageMemory } from "../../src/messages";
 import { BOARD_RULE, BOARD_RULE_BUDGET, CHANNEL_INSTRUCTIONS } from "../../src/prompt";
 import { bandTools, CLAUDE_CODE_TEXT_LIMIT, type ToolContext } from "../../src/tools";
 import { WorkingIndicator } from "../../src/working";
-import { FakeRestApi } from "../../../../packages/sdk/tests/testUtils";
+import { FakeRestApi } from "../../../../packages/sdk/tests/support/testUtils";
 
 // Descriptions name the agent, so measure them with a long handle.
 const LONG_HANDLE = `@${"o".repeat(100)}/${"a".repeat(100)}`;

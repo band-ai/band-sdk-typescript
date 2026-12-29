@@ -623,7 +623,7 @@ SDK), `GoogleADKAdapter` and `LangGraphAdapter`'s built-in graph share this
 rule through Core's `RoundOutcome`. Native bookkeeping in
 `adapters/shared/toolRounds.ts` records landed effects and actual
 failures on each call's originating round, including nested Band calls. Only a complete round can stop before the
-model's next call; `tests/toolRoundContract.ts` holds the scenarios they owe.
+model's next call; `tests/support/toolRoundContract.ts` holds the scenarios they owe.
 ADK tracks announced call IDs and observes each result once before declaring
 its round complete. Missing, repeated or ambiguous call IDs cannot authorize
 early stop. Injected runners only receive this guarantee when they follow the
