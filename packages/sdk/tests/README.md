@@ -38,6 +38,7 @@ The common ones. If yours is not here, look through the folder above before writ
 |---|---|
 | A whole agent on a fake Band | `BandPlatform` in `fakes/band/bandPlatform.ts` |
 | The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
+| Adapter tools with a `band_send_message` schema, recording the calls run | `ToolSchemaFakeTools` in `fakes/band/toolSchemaFakeTools.ts` |
 | The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
 | A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
 | A REST API seeded with people, contacts and memories | `SeededRestApi` in `fakes/band/seededRestApi.ts` |
@@ -51,6 +52,8 @@ The common ones. If yours is not here, look through the folder above before writ
 | Claude CLI, Cursor, OMP, OpenCode, TrueForge or Google ADK | `fakes/agents/fake<Name>.ts` |
 | The frames a Claude CLI turn streams | `systemInit()`, `assistant()`, `result()` in `fakes/agents/claudeCliFrames.ts` |
 | A Claude CLI agent on a fake Band, and its turn's Band MCP server | `started()`, `callBand()` in `utils/claudeCliTurn.ts` |
+| A Codex app-server client that replays scripted events | `FakeCodexClient` in `fakes/agents/fakeCodexClient.ts` |
+| The events a Codex turn streams | `scriptedTurnEvents()` in `fakes/agents/codexTurnEvents.ts` |
 | Gemini replies | `geminiResponse()` in `fakes/agents/geminiResponses.ts` |
 | A tool-calling model that records its requests | `CaptureToolCallingModel` in `fakes/agents/captureToolCallingModel.ts` |
 | To check that a turn ends correctly | `describeTurnOutcomeContract()` in `contracts/turnOutcomeContract.ts` |
