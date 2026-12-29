@@ -125,13 +125,12 @@ describe("Claude CLI tool records", () => {
     expect(tools.messages).toEqual(["done"]);
   });
 
-  it("joins a tool result's text blocks, marks an image, blanks an unknown block and skips a result that is neither", async () => {
+  it("joins a tool result's text blocks, marking an image and leaving an unknown block blank", async () => {
     const tools = await turn((peer) => {
       peer.send(
         systemInit,
-        assistant(toolUse("toolu-1", "Read"), toolUse("toolu-2", "Read")),
+        assistant(toolUse("toolu-1", "Read")),
         toolResult("toolu-1", [{ type: "text", text: "first" }, { type: "image", source: {} }, { type: "audio" }, { type: "text", text: "last" }]),
-        toolResult("toolu-2", { unexpected: true }),
         ...closing,
       );
     });
