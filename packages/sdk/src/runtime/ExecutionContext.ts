@@ -1,5 +1,5 @@
 import { WorkingStateReporter, type ReportFn, type WorkingLease } from "./workingState";
-import type { AgentToolsRestApi } from "../client/rest/types";
+import type { AgentProfileRestApi, AgentToolsRestApi } from "../client/rest/types";
 import { fetchCursorTail } from "../client/rest/pagination";
 import { AttributedPosts } from "../client/rest/messageDelivery";
 import { DEFAULT_REQUEST_OPTIONS } from "../client/rest/requestOptions";
@@ -23,7 +23,8 @@ import { buildParticipantsMessage, resolveMentions, toParticipantRecord, toParti
 export type ExecutionState = "starting" | "idle" | "processing";
 
 interface ExecutionContextLink {
-  rest: AgentToolsRestApi;
+  rest: AgentToolsRestApi & Partial<AgentProfileRestApi>;
+  agentId?: string;
   capabilities?: Partial<AgentToolsCapabilities>;
 }
 
@@ -89,6 +90,11 @@ export class ExecutionContext {
       roomId: this.roomId,
       rest: this.link.rest,
       roster: this.roster,
+      authenticatedAgentId: async () => {
+        const profile = await this.link.rest.getAgentMe?.();
+        if (this.link.agentId === undefined || this.link.agentId === profile?.id) return profile?.id;
+        return undefined;
+      },
       capabilities: this.link.capabilities,
       logger: this.logger,
       publication: options.publication,

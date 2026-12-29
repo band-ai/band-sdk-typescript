@@ -44,6 +44,7 @@ export interface OperationInput {
   content?: string;
   reason?: string;
   mentions?: readonly string[];
+  everyone?: boolean;
   /** The inbound of the caller whose turn made the call: its settlement stands on this operation's outcome. */
   messageId: string;
   /** `send` only: resolve the first send's recipients and build the once post. Runs only for a newly reserved operation, never for a known one. */
@@ -232,6 +233,7 @@ export class PublicationEngine {
       content: input.content,
       reason: input.reason,
       mentions: input.mentions,
+      everyone: input.everyone,
     });
     // Joiners hear this call's outcome, refusal included, through it.
     const deferred = Promise.withResolvers<ToolOperationResult>();
@@ -321,7 +323,10 @@ export class PublicationEngine {
     const preparation = await input.prepare();
     await journal.storeOperationRecipients(operationId, preparation.recipients);
     const blocked = blockedPost(journal, input.stopped);
-    if (blocked) return await this.release(journal, operationId, blocked);
+    if (blocked) {
+      if (input.everyone) return await this.refuse(journal, operationId, blocked.message, { error: blocked });
+      return await this.release(journal, operationId, blocked);
+    }
 
     let result: ToolOperationResult;
     try {
@@ -330,7 +335,8 @@ export class PublicationEngine {
       if (classifyFailedAttempt(error) === "uncertain") {
         return await this.standUnknown(journal, input.kind, operationId, error, { cause: noVerdict() });
       }
-      if (committedNothing(error)) {
+      // Releasing drops the snapshot and allows preparation again on the same key.
+      if (!input.everyone && committedNothing(error)) {
         return await this.release(journal, operationId, new OperationRefusedError(publicRefusalText(error)), error);
       }
       return await this.refuse(journal, operationId, publicRefusalText(error), { failure: error });

@@ -59,6 +59,8 @@ export interface HistoryLike {
 }
 
 export interface SendMessageOptions {
+  /** Address every other member of the room. Supply an empty or omitted mention list. */
+  everyone?: boolean;
   /**
    * The keyed operation's id; README "Keyed operations (`operation_id`)" states
    * its rules. Without it, the call keeps the legacy at-least-once delivery.
