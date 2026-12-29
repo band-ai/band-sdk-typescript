@@ -1,9 +1,9 @@
-export {
-  OpencodeAdapter,
-  type OpencodeAdapterConfig,
-  type OpencodeApprovalMode,
-  type OpencodeQuestionMode,
-} from "./OpencodeAdapter";
+export { OpencodeAdapter } from "./OpencodeAdapter";
+export type {
+  OpencodeAdapterConfig,
+  OpencodeApprovalMode,
+  OpencodeQuestionMode,
+} from "./options";
 
 export type { OpencodeApprovalReply } from "./replies";
 
