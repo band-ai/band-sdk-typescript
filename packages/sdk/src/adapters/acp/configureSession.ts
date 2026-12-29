@@ -270,8 +270,7 @@ async function resolveManualSelection<T>(
     let settled = false
     const resolved = await Promise.race([
       Promise.resolve().then(() => resolver(controller.signal)).then((chosenId) => {
-        // Mirrors `discardLateAnswer`'s reasoning for `resolvePermission`:
-        // a hook that answers after `timeout`/`cancelled` already won the
+        // A hook that answers after `timeout`/`cancelled` already won the
         // race can no longer be honoured — `Promise.race` has already
         // discarded this value either way — but logging is what makes a
         // "my selection did nothing" report explicable instead of silent.
