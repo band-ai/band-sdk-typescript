@@ -1,6 +1,7 @@
 import type { AppUserNotificationWebhookPayloadWithNotification } from "@linear/sdk/webhooks";
 
 import type { Logger } from "../../core/logger";
+import { isOpenSession, listOpenSessions } from "./store";
 import type { LinearBandBridgeDeps } from "./types";
 
 /** The notification union carried by AppUserNotificationWebhookPayloadWithNotification. */
@@ -74,21 +75,54 @@ async function handleIssueUnassigned(input: {
   logger: Logger;
 }): Promise<void> {
   const { notification, deps, logger } = input;
-  // getByIssueId filters out canceled sessions, so retried notifications are naturally idempotent
-  const existing = await deps.store.getByIssueId(notification.issueId);
+  const handled = new Set<string>();
+  const notices = new Map<string, Promise<unknown>>();
+  const failures: unknown[] = [];
 
-  if (!existing || (existing.status !== "active" && existing.status !== "waiting")) {
-    logger.info("linear_thenvoi_bridge.notification_unassigned_no_session", {
-      issueId: notification.issueId,
-      reason: existing ? `session_status_${existing.status}` : "no_active_session",
-    });
-    return;
+  // A store that cannot list sessions only offers its latest, so look again after each one.
+  const nextSession = async () => (await listOpenSessions(deps.store, notification.issueId))
+    .find((candidate) => !handled.has(candidate.linearSessionId));
+
+  let session = await nextSession();
+  while (session) {
+    handled.add(session.linearSessionId);
+    const roomId = session.bandRoomId;
+    const notice = notices.get(roomId) ?? postUnassigned(deps.bandRest, roomId, notification);
+    notices.set(roomId, notice);
+    try {
+      // Tell the room before canceling: if that fails the session stays active,
+      // so a retried notification can try again.
+      await notice;
+      await deps.store.markCanceled(session.linearSessionId);
+      logger.info("linear_thenvoi_bridge.notification_unassigned_handled", {
+        issueId: notification.issueId,
+        sessionId: session.linearSessionId,
+        roomId,
+      });
+    } catch (error) {
+      failures.push(error);
+    }
+    session = await nextSession();
   }
 
-  // Send the disengagement message before canceling the session. If the message
-  // fails, the session stays active so a retried notification can try again.
-  // Canceling first would make retries no-ops (getByIssueId filters canceled sessions).
-  await deps.bandRest.createChatEvent(existing.bandRoomId, {
+  if (failures.length > 0) {
+    throw failures[0];
+  }
+  if (handled.size === 0) {
+    const latest = await deps.store.getByIssueId(notification.issueId);
+    logger.info("linear_thenvoi_bridge.notification_unassigned_no_session", {
+      issueId: notification.issueId,
+      reason: latest ? `session_status_${latest.status}` : "no_active_session",
+    });
+  }
+}
+
+async function postUnassigned(
+  bandRest: LinearBandBridgeDeps["bandRest"],
+  roomId: string,
+  notification: NotificationByType<"IssueUnassignedFromYouNotificationWebhookPayload">,
+): Promise<void> {
+  await bandRest.createChatEvent(roomId, {
     content:
       "[Linear]: Issue unassigned from agent. Disengage from active work and await reassignment.",
     messageType: "task",
@@ -98,14 +132,6 @@ async function handleIssueUnassigned(input: {
       linear_actor_id: notification.actorId ?? null,
       linear_bridge: "band",
     },
-  });
-
-  await deps.store.markCanceled(existing.linearSessionId);
-
-  logger.info("linear_thenvoi_bridge.notification_unassigned_handled", {
-    issueId: notification.issueId,
-    sessionId: existing.linearSessionId,
-    roomId: existing.bandRoomId,
   });
 }
 
@@ -131,7 +157,7 @@ async function handleIssueNewComment(input: {
   // getByIssueId returns the most recent non-canceled session for this issue
   const existing = await deps.store.getByIssueId(notification.issueId);
 
-  if (!existing || (existing.status !== "active" && existing.status !== "waiting")) {
+  if (!existing || !isOpenSession(existing)) {
     logger.info("linear_thenvoi_bridge.notification_comment_skipped", {
       issueId: notification.issueId,
       reason: existing ? `session_status_${existing.status}` : "no_active_session",

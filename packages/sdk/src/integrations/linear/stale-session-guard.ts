@@ -1,5 +1,6 @@
 import { resolveLogger, type Logger } from "../../core/logger";
 import { postThought, type LinearActivityClient } from "./activities";
+import { updateSessionRecord } from "./store";
 import type { SessionRoomRecord, SessionRoomStore } from "./types";
 import { STALE_SESSION_CHECK_INTERVAL_MS, STALE_SESSION_THRESHOLD_MS } from "./types";
 
@@ -97,8 +98,7 @@ export class StaleSessionGuard {
         try {
           await postThought(this.linearClient, session.linearSessionId, this.keepAliveMessage);
           const activityTimestamp = new Date().toISOString();
-          await this.store.upsert({
-            ...session,
+          await updateSessionRecord(this.store, session, {
             lastLinearActivityAt: activityTimestamp,
             updatedAt: activityTimestamp,
           });
@@ -174,8 +174,7 @@ export async function sendRecoveryActivityIfStale(input: {
     );
 
     const now = new Date().toISOString();
-    await input.store.upsert({
-      ...input.session,
+    await updateSessionRecord(input.store, input.session, {
       lastLinearActivityAt: now,
       updatedAt: now,
     });

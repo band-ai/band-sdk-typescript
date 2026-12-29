@@ -9,6 +9,7 @@ import {
   loadAgentConfig,
 } from "../../src/index";
 import { ConsoleLogger, type Logger } from "../../src/core";
+import { hasStatusCode, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS } from "../../src/core/errors";
 import {
   createSqliteSessionRoomStore,
   createLinearClient,
@@ -38,6 +39,8 @@ interface LinearBandBridgeServerOptions {
 
 const VALID_ROOM_STRATEGIES: ReadonlySet<RoomStrategy> = new Set(["issue", "session"]);
 const VALID_WRITEBACK_MODES: ReadonlySet<WritebackMode> = new Set(["final_only", "activity_stream"]);
+/** A new room can refuse the agent until its access has propagated. */
+const RETRYABLE_ROOM_STATUSES = [HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS];
 const DISPATCH_RETRY_LIMIT = 2;
 const DISPATCH_RETRY_BASE_DELAY_MS = 1_000;
 const DEFAULT_ROOM_RESET_TIMEOUT_MS = 5_000;
@@ -126,6 +129,7 @@ export function createEmbeddedLinearBridgeDispatcher(options: {
             skipAcknowledgment: true,
             expectedEventKey: job.eventKey,
             skipRoomWrite: true,
+            runtime: job.runtime,
           });
 
           const pending = await options.store.listPendingBootstrapRequests(20);
@@ -381,7 +385,7 @@ function markRetryableRoomEventError(error: unknown): unknown {
     return error;
   }
 
-  if (!/POST \/api\/v1\/agent\/chats\/.+\/events failed \((403|404|429)/.test(error.message)) {
+  if (!RETRYABLE_ROOM_STATUSES.some((status) => hasStatusCode(error, status))) {
     return error;
   }
 
@@ -407,10 +411,6 @@ function serializeError(error: unknown): Record<string, unknown> {
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
-}
-
-function isBandRateLimitError(error: unknown): boolean {
-  return error instanceof Error && /\b429\b/.test(error.message);
 }
 
 function resolveRateLimitRetryDelayMs(error: unknown, fallbackMs: number): number {
@@ -461,7 +461,7 @@ export function createRateLimitedRestApi(input: {
         try {
           return await operation();
         } catch (error) {
-          if (!isBandRateLimitError(error) || attempt >= retryLimit) {
+          if (!hasStatusCode(error, HTTP_TOO_MANY_REQUESTS) || attempt >= retryLimit) {
             throw error;
           }
 

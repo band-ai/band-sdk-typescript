@@ -1,7 +1,8 @@
 import type { RestApi } from "../../../client/rest/types";
-import { UnsupportedFeatureError } from "../../../core/errors";
+import { hasStatusCode, HTTP_TOO_MANY_REQUESTS, UnsupportedFeatureError } from "../../../core/errors";
 import type { Logger } from "../../../core/logger";
 import { stripHandlePrefix } from "../handles";
+import { roomRequest } from "./room-refusal";
 
 const MAX_PEER_LOOKUP_PAGES = 25;
 export const PEER_PAGE_SIZE = 100;
@@ -18,7 +19,7 @@ export async function ensureRoomParticipants(input: {
 
   let existingParticipants;
   try {
-    existingParticipants = await input.bandRest.listChatParticipants(input.roomId);
+    existingParticipants = await roomRequest(input.bandRest.listChatParticipants(input.roomId));
   } catch (error) {
     if (isRetryableRateLimitError(error)) {
       input.logger.warn("linear_thenvoi_bridge.participant_list_rate_limited", {
@@ -139,5 +140,5 @@ function isRetryableRateLimitError(error: unknown): boolean {
     return (error as { retryable?: boolean }).retryable === true;
   }
 
-  return error instanceof Error && /\b429\b/.test(error.message);
+  return hasStatusCode(error, HTTP_TOO_MANY_REQUESTS);
 }

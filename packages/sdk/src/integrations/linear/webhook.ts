@@ -576,7 +576,7 @@ async function signalTerminalDispatchFailure(input: {
     if (existing) {
       await job.input.deps.store.upsert({
         ...existing,
-        status: "errored",
+        status: existing.status === "canceled" ? "canceled" : "errored",
         lastEventKey: job.eventKey,
         updatedAt: new Date().toISOString(),
       });
@@ -584,7 +584,7 @@ async function signalTerminalDispatchFailure(input: {
         eventKey: failure.eventKey,
         sessionId: failure.sessionId,
         attempts: failure.attempts,
-        signal: "session_store_status_errored",
+        signal: existing.status === "canceled" ? "session_store_status_canceled" : "session_store_status_errored",
       });
       return;
     }
