@@ -40,6 +40,8 @@ The common ones. If yours is not here, look through the folder above before writ
 | The tools an adapter's turn receives | `FakeTools` in `fakes/band/fakeTools.ts` |
 | The real `AgentTools`, recording what is posted | `recordingRoom()` in `fakes/band/recordingRoom.ts` |
 | A REST API that answers what you say | `FakeRestApi` in `fakes/band/fakeRestApi.ts` |
+| A REST API seeded with people, contacts and memories | `SeededRestApi` in `fakes/band/seededRestApi.ts` |
+| To assert the exact REST request a tool sends | `SpyRestApi` in `fakes/band/spyRestApi.ts` |
 | The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
 | A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
 | A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |

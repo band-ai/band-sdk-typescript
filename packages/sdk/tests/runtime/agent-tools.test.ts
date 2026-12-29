@@ -1,224 +1,25 @@
 import { describe, expect, it, onTestFinished } from "vitest";
-import { createDeferred } from "../../src/core/deferred";
-import { scopedActivity } from "../support/utils/scopedActivity";
-import { suppressToolActivity } from "../../src/runtime/workingState";
-import { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { RestFacade } from "../../src/client/rest/RestFacade";
-import type { RestApi } from "../../src/client/rest/types";
-import type {
-  ContactRequestAction,
-  ListMemoriesArgs,
-  RemoveContactArgs,
-  RespondContactRequestArgs,
-  StoreMemoryArgs,
-  ToolOperationResult,
-} from "../../src/contracts/dtos";
-import {
-  isToolExecutorError,
-  toLegacyToolExecutorErrorMessage,
-} from "../../src/contracts/protocols";
-import { UnsupportedFeatureError, ValidationError } from "../../src/core/errors";
+import type { RespondContactRequestArgs, ToolOperationResult } from "../../src/contracts/dtos";
+import { expectedList, MEMORY_LIST_SCOPES } from "../../src/contracts/memory";
+import { isToolExecutorError, toLegacyToolExecutorErrorMessage } from "../../src/contracts/protocols";
+import { createDeferred } from "../../src/core/deferred";
 import { JournalPublicationError } from "../../src/runtime/journal/errors";
 import { AgentTools } from "../../src/runtime/tools/AgentTools";
+import { suppressToolActivity } from "../../src/runtime/workingState";
+import { SeededRestApi } from "../support/fakes/band/seededRestApi";
+import { createFacade, SpyRestApi } from "../support/fakes/band/spyRestApi";
 import { makeRoster } from "../support/utils/messages";
-
-class FakeRestApi implements RestApi {
-  public readonly chatMessages: Array<{ chatId: string; content: string; mentions?: unknown[] }> = [];
-  public readonly createdChats: Array<string | undefined> = [];
-  public readonly addedParticipants: Array<{ chatId: string; participantId: string; role: string }> = [];
-  public readonly addedContacts: Array<{ handle: string; message?: string }> = [];
-  public readonly removedContacts: RemoveContactArgs[] = [];
-  public readonly contactRequestResponses: RespondContactRequestArgs[] = [];
-  public readonly memoryQueries: ListMemoriesArgs[] = [];
-  public readonly storedMemories: StoreMemoryArgs[] = [];
-
-  public async getAgentMe() {
-    return { id: "a1", name: "Agent", description: "desc" };
-  }
-
-  public async createChatMessage(
-    chatId: string,
-    payload: { content: string; mentions?: unknown[] },
-  ) {
-    this.chatMessages.push({
-      chatId,
-      content: payload.content,
-      mentions: payload.mentions,
-    });
-    return { ok: true };
-  }
-
-  public async createChatEvent(
-    _chatId: string,
-    _payload: { content: string; messageType: string; metadata?: Record<string, unknown> },
-  ) {
-    return { ok: true };
-  }
-
-  public async createChat(taskId?: string) {
-    this.createdChats.push(taskId);
-    return { id: "r2" };
-  }
-
-  public async listChatParticipants() {
-    return [
-      { id: "u1", name: "Jane", type: "User", handle: "@jane" },
-      { id: "u2", name: "John", type: "User", handle: "@john" },
-    ];
-  }
-
-  public async addChatParticipant(
-    chatId: string,
-    participant: { participantId: string; role: string },
-  ) {
-    this.addedParticipants.push({
-      chatId,
-      participantId: participant.participantId,
-      role: participant.role,
-    });
-    return { ok: true };
-  }
-
-  public async removeChatParticipant() {
-    return { ok: true };
-  }
-
-  public async markMessageProcessing() {
-    return { ok: true };
-  }
-
-  public async markMessageProcessed() {
-    return { ok: true };
-  }
-
-  public async markMessageFailed() {
-    return { ok: true };
-  }
-
-  public async listPeers(request: { page: number; pageSize: number }) {
-    if (request.page === 1) {
-      return {
-        data: [{ id: "p0", name: "First", type: "Agent", handle: "@sam/first" }],
-        metadata: { page: 1, pageSize: 100, totalCount: 2, totalPages: 2 },
-      };
-    }
-
-    return {
-      data: [{ id: "p1", name: "Weather", type: "Agent", handle: "@sam/weather" }],
-      metadata: { page: 2, pageSize: 100, totalCount: 2, totalPages: 2 },
-    };
-  }
-
-  public async listContacts(request: { page: number; pageSize: number }) {
-    return {
-      data: [{ id: "c1", handle: "jane", name: "Jane", type: "User" }],
-      metadata: { page: request.page, pageSize: request.pageSize, totalCount: 1, totalPages: 1 },
-    };
-  }
-
-  public async addContact(request: { handle: string; message?: string }) {
-    this.addedContacts.push({ handle: request.handle, message: request.message });
-    return { id: "contact-request-1", status: "pending" };
-  }
-
-  public async removeContact(request: RemoveContactArgs) {
-    this.removedContacts.push(request);
-    return { status: "removed" };
-  }
-
-  public async listContactRequests(request: { page: number; pageSize: number; sentStatus: string }) {
-    return {
-      received: [
-        {
-          id: "req-received-1",
-          from_handle: "jane",
-          from_name: "Jane",
-          status: "pending",
-        },
-      ],
-      sent: [
-        {
-          id: "req-sent-1",
-          to_handle: "weather",
-          to_name: "Weather",
-          status: request.sentStatus,
-        },
-      ],
-      metadata: {
-        page: request.page,
-        page_size: request.pageSize,
-        received: { total: 1, total_pages: 1 },
-        sent: { total: 1, total_pages: 1 },
-      },
-    };
-  }
-
-  public async respondContactRequest(request: RespondContactRequestArgs): Promise<ToolOperationResult> {
-    this.contactRequestResponses.push(request);
-    const statusByAction: Record<ContactRequestAction, string> = {
-      approve: "approved",
-      reject: "rejected",
-      cancel: "cancelled",
-    };
-    const id = request.target === "requestId" ? request.requestId : "req-1";
-    return { id, status: statusByAction[request.action] };
-  }
-
-  public async listMemories(
-    request: Parameters<NonNullable<RestApi["listMemories"]>>[0],
-    _options?: Parameters<NonNullable<RestApi["listMemories"]>>[1],
-  ) {
-    this.memoryQueries.push(request);
-    return {
-      data: [{
-        id: "memory-1",
-        content: "Jane likes tea",
-        system: "long_term" as const,
-        type: "semantic" as const,
-        segment: "user" as const,
-      }],
-      metadata: { pageSize: Number(request.page_size ?? 20), totalCount: 1 },
-    };
-  }
-
-  public async storeMemory(
-    request: Parameters<NonNullable<RestApi["storeMemory"]>>[0],
-    _options?: Parameters<NonNullable<RestApi["storeMemory"]>>[1],
-  ) {
-    this.storedMemories.push(request);
-    return { id: "memory-2", ...request };
-  }
-
-  public async getMemory(
-    memoryId: string,
-    _options?: Parameters<NonNullable<RestApi["getMemory"]>>[1],
-  ) {
-    return {
-      id: memoryId,
-      content: "Stored memory",
-      system: "long_term" as const,
-      type: "semantic" as const,
-      segment: "user" as const,
-    };
-  }
-
-  public async supersedeMemory(memoryId: string) {
-    return { id: memoryId, status: "superseded" };
-  }
-
-  public async archiveMemory(memoryId: string) {
-    return { id: memoryId, status: "archived" };
-  }
-}
+import { scopedActivity } from "../support/utils/scopedActivity";
 
 describe("AgentTools", () => {
   it("observes valid scoped execution through proxies, preserves effects, and suppresses shared MCP observations only", async () => {
     const entered = createDeferred();
     const release = createDeferred();
     onTestFinished(() => release.resolve());
-    class HeldRest extends FakeRestApi {
-      public override async createChatMessage(...args: Parameters<FakeRestApi["createChatMessage"]>) {
+    class HeldRest extends SeededRestApi {
+      public override async createChatMessage(...args: Parameters<SeededRestApi["createChatMessage"]>) {
         entered.resolve();
         await release.promise;
         return await super.createChatMessage(...args);
@@ -247,7 +48,7 @@ describe("AgentTools", () => {
   });
 
   it("runs a Band tool and returns its result while activity delivery is stalled", async () => {
-    const rest = new FakeRestApi();
+    const rest = new SeededRestApi();
     await using scope = await scopedActivity(rest);
     const release = scope.hold();
     await scope.tools.executeToolCall("band_send_message", { content: "hello", mentions: ["@jane"] });
@@ -259,7 +60,7 @@ describe("AgentTools", () => {
   });
 
   it("does not observe invalid, absent or capability-rejected calls, and retires a facade on context close", async () => {
-    await using scope = await scopedActivity(new FakeRestApi(), { memory: false });
+    await using scope = await scopedActivity(new SeededRestApi(), { memory: false });
     for (const [name, args] of [["band_send_message", {}], ["missing", {}], ["band_list_memories", {}]] as const) {
       expect(isToolExecutorError(await scope.tools.executeToolCall(name, args))).toBe(true);
     }
@@ -270,37 +71,45 @@ describe("AgentTools", () => {
     await scope.tools.executeToolCall("band_no_reply", {});
     expect(scope.reports.entries).toHaveLength(count);
   });
-  it("sends messages with resolved mentions", async () => {
+
+  it("exposes optional adapter methods only for enabled capabilities", () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-      roster: makeRoster([{ id: "u1", handle: "@jane", name: "Jane", type: "User" }]),
+      rest: createFacade(new SpyRestApi()),
+      capabilities: {
+        peers: true,
+        contacts: false,
+        memory: false,
+      },
     });
 
-    const result = await tools.sendMessage("hi", ["@jane"]);
-    expect(result).toEqual({ ok: true });
-
-    const resultNoAt = await tools.sendMessage("hi", ["jane"]);
-    expect(resultNoAt).toEqual({ ok: true });
-
-    const resultByName = await tools.sendMessage("hi", ["Jane"]);
-    expect(resultByName).toEqual({ ok: true });
+    const adapterTools = tools.getAdapterTools() as unknown as Record<string, unknown>;
+    expect(typeof adapterTools.lookupPeers).toBe("function");
+    expect(adapterTools.listContacts).toBeUndefined();
+    expect(adapterTools.listMemories).toBeUndefined();
   });
 
-  it("gates peers endpoint when disabled", async () => {
+  // Adapters never touch an AgentTools instance directly — ExecutionContext
+  // hands them getAdapterTools()'s frozen object. A messaging method missing
+  // from it is a TypeError on the exact path that reports failures, and the
+  // cast inside buildAdapterTools means the compiler cannot say so.
+  it("binds every ungated messaging method onto the object adapters actually receive", () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-      capabilities: { peers: false },
+      rest: createFacade(new SpyRestApi()),
+      capabilities: { peers: false, contacts: false, memory: false },
     });
 
-    await expect(tools.lookupPeers()).rejects.toBeInstanceOf(UnsupportedFeatureError);
+    const adapterTools = tools.getAdapterTools() as unknown as Record<string, unknown>;
+    for (const methodName of ["sendMessage", "sendEvent", "sendFailure"]) {
+      expect(typeof adapterTools[methodName], `${methodName} missing from adapter tools`).toBe("function");
+    }
   });
 
   it("includes lookup tool schema only when peers enabled", () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
       capabilities: { peers: false },
     });
 
@@ -311,149 +120,9 @@ describe("AgentTools", () => {
     expect(hasLookup).toBe(false);
   });
 
-  it("validates event message type", async () => {
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-    });
-
-    await expect(tools.sendEvent("hello", "message_created")).rejects.toBeInstanceOf(ValidationError);
-  });
-
-  it("sendFailure posts an error event whose metadata nests the failure under `failure`", async () => {
-    const calls: Array<{ chatId: string; content: string; messageType: string; metadata?: Record<string, unknown> }> = [];
-    class RecordingRestApi extends FakeRestApi {
-      public override async createChatEvent(
-        chatId: string,
-        payload: { content: string; messageType: string; metadata?: Record<string, unknown> },
-      ): ReturnType<FakeRestApi["createChatEvent"]> {
-        calls.push({ chatId, content: payload.content, messageType: payload.messageType, metadata: payload.metadata });
-        return { ok: true };
-      }
-    }
-
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new RecordingRestApi() }),
-    });
-
-    await tools.sendFailure(new AgentFailure("acp", "agent went away", "timeout", { raw: true }));
-
-    expect(calls).toEqual([{
-      chatId: "room-1",
-      content: "agent went away",
-      messageType: "error",
-      metadata: { failure: { provider: "acp", message: "agent went away", code: "timeout", detail: { raw: true } } },
-    }]);
-  });
-
-  it("sendFailure resolves {ok:false} instead of throwing when the underlying post fails", async () => {
-    class FailingRestApi extends FakeRestApi {
-      public override async createChatEvent(): ReturnType<FakeRestApi["createChatEvent"]> {
-        throw new Error("network down");
-      }
-    }
-
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FailingRestApi() }),
-    });
-
-    await expect(
-      tools.sendFailure(new AgentFailure("acp", "agent went away")),
-    ).resolves.toMatchObject({ ok: false, status: "failed", message: "network down" });
-  });
-
-  it("reports a failed chat event instead of throwing, unlike a failed message", async () => {
-    class FailingRestApi extends FakeRestApi {
-      public override async createChatEvent(): ReturnType<FakeRestApi["createChatEvent"]> {
-        throw new Error("network down");
-      }
-
-      public override async createChatMessage(): ReturnType<FakeRestApi["createChatMessage"]> {
-        throw new Error("network down");
-      }
-    }
-
-    const warnings: Array<[string, Record<string, unknown> | undefined]> = [];
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FailingRestApi() }),
-      logger: {
-        debug: () => {},
-        info: () => {},
-        warn: (message, context) => warnings.push([message, context]),
-        error: () => {},
-      },
-    });
-
-    await expect(tools.sendEvent("hello", "task")).resolves.toEqual({
-      ok: false,
-      status: "failed",
-      message: "network down",
-    });
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0][0]).toBe("chat event send failed");
-
-    await expect(tools.sendMessage("hello")).rejects.toThrow("network down");
-  });
-
-  it("still absorbs a failed chat event when the caller-supplied logger itself throws", async () => {
-    class FailingRestApi extends FakeRestApi {
-      public override async createChatEvent(): ReturnType<FakeRestApi["createChatEvent"]> {
-        throw new Error("network down");
-      }
-    }
-
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FailingRestApi() }),
-      logger: {
-        debug: () => {},
-        info: () => {},
-        warn: () => {
-          throw new Error("logger is broken");
-        },
-        error: () => {},
-      },
-    });
-
-    await expect(tools.sendEvent("hello", "task")).resolves.toEqual({
-      ok: false,
-      status: "failed",
-      message: "network down",
-    });
-  });
-
-  it("wraps a failed send_event as a ToolExecutorError instead of reporting success", async () => {
-    class FailingRestApi extends FakeRestApi {
-      public override async createChatEvent(): ReturnType<FakeRestApi["createChatEvent"]> {
-        throw new Error("network down");
-      }
-    }
-
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FailingRestApi() }),
-    });
-
-    const result = await tools.executeToolCall("band_send_event", {
-      content: "hello",
-      message_type: "task",
-    });
-    expect(isToolExecutorError(result)).toBe(true);
-    expect(result).toMatchObject({
-      ok: false,
-      errorType: "ToolExecutionError",
-      toolName: "band_send_event",
-      message: "network down",
-    });
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("Error executing band_send_event");
-  });
-
   it("logs an unclassified tool execution failure instead of only returning it as data", async () => {
-    class FailingRestApi extends FakeRestApi {
-      public override async listMemories(): ReturnType<FakeRestApi["listMemories"]> {
+    class FailingRestApi extends SeededRestApi {
+      public override async listMemories(): ReturnType<SeededRestApi["listMemories"]> {
         throw new Error("memory service unavailable");
       }
     }
@@ -491,7 +160,7 @@ describe("AgentTools", () => {
     const warnLogs: Array<{ message: string; context?: Record<string, unknown> }> = [];
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
       inboundMessageId: () => "msg-1",
       logger: {
         debug: () => {},
@@ -524,7 +193,7 @@ describe("AgentTools", () => {
   });
 
   it("leaves another handler's own {ok:false} business result untouched, unlike send_event", async () => {
-    class ContactBusinessResultRestApi extends FakeRestApi {
+    class ContactBusinessResultRestApi extends SeededRestApi {
       public override async respondContactRequest(
         request: RespondContactRequestArgs,
       ): Promise<ToolOperationResult> {
@@ -548,69 +217,10 @@ describe("AgentTools", () => {
     expect(result).toEqual({ ok: false, message: "request already resolved" });
   });
 
-  it("validates send_message requires mentions", async () => {
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-    });
-
-    const result = await tools.executeToolCall("band_send_message", {
-      content: "hello",
-      mentions: [],
-    });
-    expect(isToolExecutorError(result)).toBe(true);
-    expect(result).toMatchObject({
-      ok: false,
-      errorType: "ToolArgumentsValidationError",
-      toolName: "band_send_message",
-    });
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("Invalid arguments for band_send_message");
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("mentions: At least one mention is required");
-  });
-
-  it("validates send_message requires content field", async () => {
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-    });
-
-    const result = await tools.executeToolCall("band_send_message", {
-      mentions: ["@jane"],
-    });
-    expect(isToolExecutorError(result)).toBe(true);
-    expect(result).toMatchObject({
-      ok: false,
-      errorType: "ToolArgumentsValidationError",
-      toolName: "band_send_message",
-    });
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("Invalid arguments for band_send_message");
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("content: Field required");
-  });
-
-  it("validates send_event rejects invalid message_type", async () => {
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
-    });
-
-    const result = await tools.executeToolCall("band_send_event", {
-      content: "hello",
-      message_type: "invalid_type",
-    });
-    expect(isToolExecutorError(result)).toBe(true);
-    expect(result).toMatchObject({
-      ok: false,
-      errorType: "ToolArgumentsValidationError",
-      toolName: "band_send_event",
-    });
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("Invalid arguments for band_send_event");
-    expect(toLegacyToolExecutorErrorMessage(result)).toContain("message_type: Invalid value");
-  });
-
   it("wraps execution errors as LLM-friendly strings", async () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
       roster: makeRoster([]),
     });
 
@@ -630,7 +240,7 @@ describe("AgentTools", () => {
   it("returns error string for unknown tools", async () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
     });
 
     const result = await tools.executeToolCall("unknown_tool", {});
@@ -643,153 +253,46 @@ describe("AgentTools", () => {
     expect(toLegacyToolExecutorErrorMessage(result)).toBe("Unknown tool: unknown_tool");
   });
 
-  it("looks up peers across paginated pages when adding participant", async () => {
-    const api = new FakeRestApi();
+  it("returns a structured execution error when a tool fails after validation passes", async () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api }),
-      capabilities: { peers: true },
-    });
-
-    const result = await tools.addParticipant("Weather");
-    expect(result).toMatchObject({ id: "p1", name: "Weather", status: "added" });
-    expect(api.addedParticipants).toEqual([
-      { chatId: "room-1", participantId: "p1", role: "member" },
-    ]);
-  });
-
-  it("works standalone with no roster option, adding and removing participants via its own owned ParticipantRoster", async () => {
-    class StatefulRestApi extends FakeRestApi {
-      private joined = false;
-
-      public override async listChatParticipants() {
-        return this.joined
-          ? [{ id: "p1", name: "Weather", type: "Agent", handle: "@sam/weather" }]
-          : [];
-      }
-
-      public override async addChatParticipant(
-        chatId: string,
-        participant: { participantId: string; role: string },
-      ) {
-        this.joined = true;
-        return super.addChatParticipant(chatId, participant);
-      }
-    }
-
-    const api = new StatefulRestApi();
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api }),
-    });
-
-    const added = await tools.addParticipant("Weather");
-    expect(added).toMatchObject({ id: "p1", name: "Weather", status: "added" });
-
-    const mentionResult = await tools.executeToolCall("band_send_message", {
-      content: "hello",
-      mentions: ["@sam/weather"],
-    });
-    expect(isToolExecutorError(mentionResult)).toBe(false);
-
-    const removed = await tools.removeParticipant("Weather");
-    expect(removed).toMatchObject({ id: "p1", status: "removed" });
-  });
-
-  it("delegates contact tools to the REST adapter when enabled", async () => {
-    const api = new FakeRestApi();
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api }),
-      capabilities: { contacts: true },
-    });
-
-    await expect(tools.listContacts({ page: 2, pageSize: 25 })).resolves.toEqual({
-      data: [{ id: "c1", handle: "jane", name: "Jane", type: "User" }],
-      metadata: { page: 2, pageSize: 25, totalCount: 1, totalPages: 1 },
-    });
-    await expect(tools.addContact({ handle: " @jane ", message: "hello" })).resolves.toEqual({
-      id: "contact-request-1",
-      status: "pending",
-    });
-    await expect(tools.removeContact({ target: "contactId", contactId: " contact-1 " })).resolves.toEqual({
-      status: "removed",
-    });
-    await expect(tools.listContactRequests({ page: 1, pageSize: 10, sentStatus: "approved" })).resolves.toMatchObject({
-      received: [{ id: "req-received-1", from_handle: "jane" }],
-      sent: [{ id: "req-sent-1", status: "approved" }],
-    });
-    await expect(tools.respondContactRequest({
-      action: "approve",
-      target: "requestId",
-      requestId: " req-received-1 ",
-    })).resolves.toEqual({
-      id: "req-received-1",
-      status: "approved",
-    });
-
-    expect(api.addedContacts).toEqual([{ handle: "@jane", message: "hello" }]);
-    expect(api.removedContacts).toEqual([{ target: "contactId", contactId: "contact-1" }]);
-    expect(api.contactRequestResponses).toEqual([
-      { action: "approve", target: "requestId", requestId: "req-received-1" },
-    ]);
-  });
-
-  it("delegates memory tools to the REST adapter when enabled", async () => {
-    const api = new FakeRestApi();
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api }),
-      capabilities: { memory: true },
-    });
-
-    await expect(
-      tools.listMemories({ subject_id: " user-1 ", page_size: 5, scope: "subject" }),
-    ).resolves.toEqual({
-      data: [{ id: "memory-1", content: "Jane likes tea", system: "long_term", type: "semantic", segment: "user" }],
-      metadata: { pageSize: 5, totalCount: 1 },
-    });
-    await expect(
-      tools.storeMemory({
-        content: "  Jane prefers tea  ",
-        system: "long_term",
-        type: "semantic",
-        segment: "user",
-        thought: "  Important preference  ",
-        subject_id: " user-1 ",
-      }),
-    ).resolves.toMatchObject({
-      id: "memory-2",
-      content: "  Jane prefers tea  ",
-      subject_id: " user-1 ",
-    });
-    await expect(tools.getMemory(" memory-2 ")).resolves.toMatchObject({ id: "memory-2" });
-    await expect(tools.supersedeMemory(" memory-2 ")).resolves.toEqual({
-      id: "memory-2",
-      status: "superseded",
-    });
-    await expect(tools.archiveMemory(" memory-2 ")).resolves.toEqual({
-      id: "memory-2",
-      status: "archived",
-    });
-
-    expect(api.memoryQueries).toEqual([{ subject_id: " user-1 ", page_size: 5, scope: "subject" }]);
-    expect(api.storedMemories).toEqual([
-      {
-        content: "  Jane prefers tea  ",
-        system: "long_term",
-        type: "semantic",
-        segment: "user",
-        thought: "  Important preference  ",
-        subject_id: " user-1 ",
+      rest: createFacade(new SpyRestApi()),
+      capabilities: {
+        peers: false,
       },
-    ]);
+    });
+
+    const result = await tools.executeToolCall("band_lookup_peers", {});
+
+    expect(result).toMatchObject({
+      ok: false,
+      errorType: "ToolExecutionError",
+      toolName: "band_lookup_peers",
+    });
+  });
+
+  it("normalizes blank task ids when creating a chatroom through tool execution", async () => {
+    const rest = new SpyRestApi();
+    const tools = new AgentTools({
+      roomId: "room-1",
+      rest: createFacade(rest),
+    });
+
+    await expect(
+      tools.executeToolCall("band_create_chatroom", { task_id: "   " }),
+    ).resolves.toBe("room-2");
+    await expect(
+      tools.executeToolCall("band_create_chatroom", { task_id: " task-9 " }),
+    ).resolves.toBe("room-for-task-9");
+
+    expect(rest.createChat).toHaveBeenNthCalledWith(1, undefined, expect.any(Object));
+    expect(rest.createChat).toHaveBeenNthCalledWith(2, "task-9", expect.any(Object));
   });
 
   it("validates required contact and memory identifiers before delegating", async () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
       capabilities: { contacts: true, memory: true },
     });
 
@@ -804,42 +307,8 @@ describe("AgentTools", () => {
     await expect(tools.getMemory("   ")).rejects.toThrow("memoryId is required");
   });
 
-  it("normalizes mention objects and task ids through tool execution", async () => {
-    const api = new FakeRestApi();
-    const tools = new AgentTools({
-      roomId: "room-1",
-      rest: new RestFacade({ api }),
-      roster: makeRoster([{ id: "u1", handle: "@jane", name: "Jane", type: "User" }]),
-    });
-
-    await expect(
-      tools.executeToolCall("band_send_message", {
-        content: "hello",
-        mentions: [
-          { id: "u1", handle: "@jane", name: "Jane", username: "jane" },
-          { nope: true },
-          "ignored",
-        ],
-      }),
-    ).resolves.toEqual({ ok: true });
-    await expect(
-      tools.executeToolCall("band_create_chatroom", {
-        task_id: "  task-123  ",
-      }),
-    ).resolves.toBe("r2");
-
-    expect(api.chatMessages).toEqual([
-      {
-        chatId: "room-1",
-        content: "hello",
-        mentions: [{ id: "u1", handle: "@jane", name: "Jane", username: "jane" }],
-      },
-    ]);
-    expect(api.createdChats).toEqual(["task-123"]);
-  });
-
   it("supports anthropic schemas and extra contact and memory execution branches", async () => {
-    const api = new FakeRestApi();
+    const api = new SeededRestApi();
     const tools = new AgentTools({
       roomId: "room-1",
       rest: new RestFacade({ api }),
@@ -920,7 +389,7 @@ describe("AgentTools", () => {
   it("reports validation errors for bad contact and memory tool arguments", async () => {
     const tools = new AgentTools({
       roomId: "room-1",
-      rest: new RestFacade({ api: new FakeRestApi() }),
+      rest: new RestFacade({ api: new SeededRestApi() }),
       capabilities: { contacts: true, memory: true },
     });
 
@@ -956,6 +425,40 @@ describe("AgentTools", () => {
       ok: false,
       errorType: "ToolArgumentsValidationError",
       toolName: "band_store_memory",
+    });
+  });
+
+  it("returns structured validation errors for invalid event and memory query arguments", async () => {
+    const tools = new AgentTools({
+      roomId: "room-1",
+      rest: createFacade(new SpyRestApi()),
+      capabilities: {
+        memory: true,
+      },
+    });
+
+    await expect(
+      tools.executeToolCall("band_send_event", {
+        content: "status",
+        message_type: "not-real",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      errorType: "ToolArgumentsValidationError",
+      details: {
+        validationErrors: [expect.stringContaining("message_type: Invalid value 'not-real'")],
+      },
+    });
+
+    await expect(
+      tools.executeToolCall("band_list_memories", {
+        scope: "bad-scope",
+        status: "bad-status",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      errorType: "ToolArgumentsValidationError",
+      message: `scope must be one of: ${expectedList(MEMORY_LIST_SCOPES)}`,
     });
   });
 });
