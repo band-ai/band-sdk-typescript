@@ -426,11 +426,16 @@ describe("an editor connected to Band over ACP", () => {
   });
 
   describe("disconnecting", () => {
-    it("stops sending to an editor that left, and a returning editor picks its session back up", async () => {
+    it("tells the host its editor left, stops sending to it, and a returning editor picks its session back up", async () => {
       await using bridge = await startBridge();
       const { sessionId, room } = await bridge.openSession("/work/api");
+      let hostSawEditorLeave = false;
+      const left = bridge.server.closed.then(() => { hostSawEditorLeave = true; });
+      await bridge.editor.connection.listSessions({});
+      expect(hostSawEditorLeave).toBe(false);
 
       await bridge.editor.disconnect();
+      await left;
       // Nobody is connected: what the peer says now has no editor to go to.
       const unheard = await room.say(CODEX, "anyone there?");
       expect(await room.outcome(unheard)).toBe("processed");
