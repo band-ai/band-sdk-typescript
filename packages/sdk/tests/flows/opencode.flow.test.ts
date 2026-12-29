@@ -17,7 +17,7 @@ import { FakeTools } from "../support/fakes/band/fakeTools";
 import { MISSING_REPLY, type ReportedFailure } from "../support/utils/failures";
 import { makeMessage } from "../support/utils/messages";
 import { type Outcome } from "../support/fakes/band/bandPlatform";
-import { type OpencodeTurn } from "../support/fakes/agents/fakeOpencodeServer";
+import { FakeOpencodeServer, type OpencodeTurn } from "../support/fakes/agents/fakeOpencodeServer";
 import { ACT_TOOL, CLOSING_TEXT, contractRows, NO_REPLY_ARGS, TOOL_REPLY, turnInput, type TurnScript } from "../support/contracts/turnOutcomeContract";
 
 import { APPROVER, DECLINED, DONE, OWNER, ROOM, SHORT_DEADLINE_MS, approvalPrompt, opencodeRoom } from "../support/utils/opencodeRoom";
@@ -93,6 +93,15 @@ describe("OpenCode in a Band room", () => {
     const [prompt] = session.server.requestsTo("POST", /\/prompt_async$/);
     expect(prompt!.body.system).toEqual(expect.stringContaining("Current room_id: room-1"));
     expect(prompt!.body.system).toEqual(expect.stringContaining(`Current requester id: ${OWNER}`));
+  });
+
+  it("reaches OpenCode's routes when the base URL is written with trailing slashes", async () => {
+    await using server = await FakeOpencodeServer.start();
+    await using session = await opencodeRoom({ baseUrl: `${server.url}//` }, { server });
+    await session.start((turn) => turn.answer("Done."));
+    await session.room.nextMessage((posted) => posted.content === "Done.");
+
+    expect(server.requestsTo("POST", /^\/session$/)).toHaveLength(1);
   });
 
   it("ignores what a finished turn's session sends once the turn is over", async () => {

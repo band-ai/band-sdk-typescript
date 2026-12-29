@@ -625,9 +625,14 @@ const SYSTEM_DELIMITER = "[System Update]:";
 /**
  * Strip platform UUID mention syntax (e.g. `@[[some-uuid]]`) so that
  * Letta / the underlying LLM sees clean text instead of raw IDs.
+ *
+ * The closing `]]` is optional in the pattern to keep it linear: an unclosed
+ * mention is matched and kept, not rescanned from each `@[[` inside it.
  */
 function stripUuidMentions(content: string): string {
-  return content.replace(/@\[\[[^\]]+\]\]/g, "").trim();
+  return content
+    .replace(/@\[\[[^\]]+(\]\])?/g, (match, close?: string) => (close ? "" : match))
+    .trim();
 }
 
 /**

@@ -7,6 +7,22 @@ import { makeMessage } from "../support/utils/messages";
 import { turnInput } from "../support/contracts/turnOutcomeContract";
 import { FakeLettaClient, approvalResponse, assistantResponse } from "../support/fakes/agents/fakeLettaClient";
 
+/** What Letta receives for one live room message. */
+async function contentSentToLetta(content: string, senderName: string | null): Promise<string | undefined> {
+  const client = new FakeLettaClient();
+  client.responseBatches.push(assistantResponse("Got it"));
+  const adapter = new LettaAdapter({ clientFactory: async () => client });
+  await adapter.onStarted("Agent", "An agent");
+
+  await adapter.onMessage({ ...makeMessage(content, "room-sender"), senderName }, new FakeTools(), [], null, null, {
+    isSessionBootstrap: false,
+    roomId: "room-sender",
+  });
+
+  const sent = client.messageCreateCalls[0].params.messages?.[0] as { content?: string } | undefined;
+  return sent?.content;
+}
+
 describe("LettaAdapter", () => {
   it("handles client-side tool execution loop", async () => {
     const client = new FakeLettaClient();
@@ -148,19 +164,19 @@ describe("LettaAdapter", () => {
   it.each([
     { senderName: "Alice", content: "@[[user-id]] hello there", expected: "[Alice]: hello there" },
     { senderName: null, content: "@[[user-id]] hello there", expected: "hello there" },
-  ])("names the live message after its sender when there is one (sender: $senderName)", async ({ senderName, content, expected }) => {
-    const client = new FakeLettaClient();
-    client.responseBatches.push(assistantResponse("Got it"));
-    const adapter = new LettaAdapter({ clientFactory: async () => client });
-    await adapter.onStarted("Agent", "An agent");
+    { senderName: null, content: "ask @[[a]] and @[[b]] to look", expected: "ask  and  to look" },
+    { senderName: null, content: "@[[a@[[b]] nested", expected: "nested" },
+    { senderName: null, content: "@[[never closed", expected: "@[[never closed" },
+    { senderName: null, content: "@[[]] empty and @[[a]b]] broken", expected: "@[[]] empty and @[[a]b]] broken" },
+    { senderName: null, content: "@[[a]x @[[b]] after a broken one", expected: "@[[a]x  after a broken one" },
+  ])("sends \"$content\" as \"$expected\" (sender: $senderName)", async ({ senderName, content, expected }) => {
+    expect(await contentSentToLetta(content, senderName)).toBe(expected);
+  });
 
-    await adapter.onMessage({ ...makeMessage(content, "room-sender"), senderName }, new FakeTools(), [], null, null, {
-      isSessionBootstrap: false,
-      roomId: "room-sender",
-    });
-
-    const sent = client.messageCreateCalls[0].params.messages?.[0] as { content?: string } | undefined;
-    expect(sent?.content).toBe(expected);
+  it("sends a message with many unclosed mentions without stalling", { timeout: 1_000 }, async () => {
+    const content = "@[[".repeat(100_000);
+    // Compared as a boolean: a failed `toBe` would print the whole message.
+    expect(await contentSentToLetta(content, null) === content).toBe(true);
   });
 
   it("returns a structured error and logs warning for malformed tool arguments JSON", async () => {

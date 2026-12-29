@@ -601,14 +601,17 @@ describe("linear bridge webhook actions", () => {
     );
   });
 
-  it("uses custom bandAppBaseUrl for external URL (explicit value byte-preserved)", async () => {
+  it.each([
+    "https://custom.example.com",
+    "https://custom.example.com//",
+  ])("links the room under a custom bandAppBaseUrl (%s)", async (bandAppBaseUrl) => {
     const restApi = new LinearBandExampleRestApi();
     const store = new MemorySessionRoomStore();
     const linearClient = makeLinearClient();
 
     await handleAgentSessionEvent({
       payload: makePayload("created"),
-      config: { ...config, bandAppBaseUrl: "https://custom.example.com" },
+      config: { ...config, bandAppBaseUrl },
       deps: { bandRest: restApi, linearClient, store },
     });
 
