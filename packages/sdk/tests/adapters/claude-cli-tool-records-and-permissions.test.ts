@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 
 import { ClaudeCliAdapter, type ClaudeCliAdapterOptions } from "../../src/adapters/claude-cli";
 import { createDeferred } from "../../src/core/deferred";
-import type { createBandMcpBackend } from "../../src/mcp/backends";
 import { controlSuccess, fakeClaudeProcesses, initResponse, type FakeClaude } from "../support/fakes/agents/fakeClaudeCli";
+import { addresslessMcpBackend } from "../support/fakes/band/addresslessMcpBackend";
 import { FakeTools } from "../support/fakes/band/fakeTools";
 import { turnInput } from "../support/contracts/turnOutcomeContract";
 import { expectTurnFailed, findFailureEvent } from "../support/utils/failures";
@@ -216,24 +216,21 @@ describe("Claude CLI permission requests", () => {
 
 describe("Claude CLI start", () => {
   it("fails the turn when Band's tools server has no address to give the CLI", async () => {
-    let stopped = false;
-    const mcpBackendFactory = (async () => ({
-      kind: "http",
-      server: {},
-      allowedTools: [],
-      stop: async () => { stopped = true; },
-    })) as unknown as typeof createBandMcpBackend;
+    const { mcpBackendFactory, stopped } = addresslessMcpBackend();
     const { spawnProcess, processes } = fakeClaudeProcesses();
     const claude = new ClaudeCliAdapter({ cwd: tmpRoot(), spawnProcess, mcpBackendFactory });
     const tools = new FakeTools();
     await claude.onStarted("Agent", "desc");
 
-    await expectTurnFailed(claude.onEvent(turnInput(tools)));
-    await claude.stop();
+    try {
+      await expectTurnFailed(claude.onEvent(turnInput(tools)));
+    } finally {
+      await claude.stop();
+    }
 
     expect(findFailureEvent(tools)?.content).toContain("the Band MCP backend did not expose a URL");
     expect(processes).toEqual([]);
-    expect(stopped).toBe(true);
+    expect(stopped()).toBe(true);
   });
 
   it("releases a host still choosing its authorized servers when the adapter stops", async () => {
@@ -249,9 +246,12 @@ describe("Claude CLI start", () => {
     });
     await claude.onStarted("Agent", "desc");
     const running = claude.onEvent(turnInput(new FakeTools())).catch(() => undefined);
-
-    const signal = await asked.promise;
-    await claude.stop();
+    let signal: AbortSignal;
+    try {
+      signal = await asked.promise;
+    } finally {
+      await claude.stop();
+    }
     await running;
 
     expect(signal.reason).toBe("stopped");

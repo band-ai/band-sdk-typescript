@@ -45,6 +45,7 @@ The common ones. If yours is not here, look through the folder above before writ
 | The real REST client over a fake `fetch` | `buildFakeRestAdapter()` in `fakes/band/fakeRestAdapter.ts` |
 | A WebSocket transport without a network | `FakeTransport` in `fakes/band/fakeTransport.ts` |
 | A real WebSocket server speaking Phoenix | `FakePhoenixPeer` in `fakes/band/fakePhoenixPeer.ts` |
+| A Band tools server with no URL to give an agent | `addresslessMcpBackend()` in `fakes/band/addresslessMcpBackend.ts` |
 | Band's message endpoints under the real client | `FakeBandRoom` in `fakes/band/fakeBandRoom.ts` |
 | An ACP agent in the test process | `inMemoryAgent()` in `fakes/agents/inMemoryAcpAgent.ts` |
 | An ACP connection made of spies | `buildMockConnection()` in `fakes/agents/mockAcpConnection.ts` |

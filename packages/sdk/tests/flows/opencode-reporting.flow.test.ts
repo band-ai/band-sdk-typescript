@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { OpencodeAdapter, type OpencodeAdapterConfig } from "../../src/adapters/opencode";
-import type { createBandMcpBackend } from "../../src/mcp/backends";
+import { addresslessMcpBackend } from "../support/fakes/band/addresslessMcpBackend";
 import { FakeOpencodeServer } from "../support/fakes/agents/fakeOpencodeServer";
 import { FakeTools } from "../support/fakes/band/fakeTools";
 import { makeLoggerSpy } from "../support/utils/loggerSpy";
@@ -67,13 +67,7 @@ describe("OpenCode turn reporting", () => {
 
   it("answers without Band's tools when their server has no address to register", async () => {
     await using server = await FakeOpencodeServer.start();
-    let stopped = false;
-    const mcpBackendFactory = (async () => ({
-      kind: "http",
-      server: {},
-      allowedTools: [],
-      stop: async () => { stopped = true; },
-    })) as unknown as typeof createBandMcpBackend;
+    const { mcpBackendFactory, stopped } = addresslessMcpBackend();
     await using adapter = await startedAdapter(server, {}, { mcpBackendFactory });
     server.onPrompt((prompt) => prompt.answer("Done."));
     const tools = new FakeTools();
@@ -83,6 +77,6 @@ describe("OpenCode turn reporting", () => {
 
     expect(tools.messages).toEqual(["Done."]);
     expect(server.mcpRegistrations()).toEqual([]);
-    expect(stopped).toBe(true);
+    expect(stopped()).toBe(true);
   });
 });
