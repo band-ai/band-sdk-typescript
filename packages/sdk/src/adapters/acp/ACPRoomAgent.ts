@@ -7,7 +7,6 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionConfigOption,
-  SessionConfigSelect,
   SessionModeState,
 } from "@agentclientprotocol/sdk";
 
@@ -31,26 +30,14 @@ import { abandon } from "../shared/abandon";
 import { observeNativeToolCalls, recordBandToolCalls } from "./toolCalls";
 import { trackNativeActivity } from "../../runtime/workingState";
 import { FAILURE_CODE_TIMEOUT, agentFailure, reportTurnFailure } from "../../core/providerFailure";
-import {
-  AcpSessionConfigError,
-  asAcpJsonRpcError,
-  applySessionConfigSelections,
-  flattenConfigSelectOptions,
-  isSessionConfigSelect,
-} from "./sessionConfigReconciliation";
+import { AcpSessionConfigError, asAcpJsonRpcError } from "./sessionConfigReconciliation";
 import { isBlankEventContent } from "../../contracts/chatEvents";
 import type { PlatformMessage } from "../../runtime/types";
 import type { McpToolRegistration } from "../../mcp/registrations";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
 import { ACP_PERMISSION_METHOD, BandACPClient, type PromptActivity } from "./client";
-import {
-  DEFAULT_TURN_TIMEOUT_MS,
-  type ACPConfigRequest,
-  type ACPConfigSelections,
-  type ACPModelRequest,
-  type ACPModeRequest,
-  type ACPRoomAgentOptions,
-} from "./clientOptions";
+import { DEFAULT_TURN_TIMEOUT_MS, type ACPRoomAgentOptions } from "./clientOptions";
+import { configureSession, SESSION_CALL_TIMEOUT_MS, type SessionSettings } from "./configureSession";
 import {
   choosePermissionOption,
   type ACPClientConnectionFactory,
@@ -67,16 +54,8 @@ import { createSubprocessConnection } from "./subprocessConnection";
 
 const CANCELLED_PERMISSION_RESPONSE: RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
 
-// The installed ACP SDK's `ClientSideConnection#sendRequest` has no timeout
-// of its own — it waits forever for a matching response id — so an RPC that
-// isn't waiting on a human (unlike `permissionTimeoutMs`) still needs
-// its own bound. Order-of-magnitude match for `OpencodeAdapter`'s own
-// subprocess-handshake timeout: this is the same kind of wait, a local agent
-// process acknowledging an administrative call, not doing model inference.
-// Bounds the session calls made while establishing a session: mode, config
-// and model selection, and closing one that failed.
-const SESSION_CALL_TIMEOUT_MS = 10_000;
-// Bounds `initialize` and `authenticate`, which share that unbounded wait.
+// Bounds `initialize` and `authenticate`, which the SDK also never times out
+// (see `SESSION_CALL_TIMEOUT_MS`).
 // Cursor's `agent acp` answers neither error nor stderr to an `authenticate`
 // it has no valid credential for: it just never responds. Longer than the
 // session-call bound because authenticating makes a network round trip.
@@ -144,10 +123,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
   private readonly roomGeneration = new Map<string /* roomId */, number>()
 
   private readonly resolvePermission?: (request: ACPPermissionRequest, signal: AbortSignal) => Promise<string | undefined>
-  private readonly resolveSessionMode?: (request: ACPModeRequest, signal: AbortSignal) => Promise<string | undefined>
-  private readonly requireSessionMode: boolean
-  private readonly resolveSessionModel?: (request: ACPModelRequest, signal: AbortSignal) => Promise<string | undefined>
-  private readonly resolveSessionConfig?: (request: ACPConfigRequest, signal: AbortSignal) => Promise<ACPConfigSelections | undefined>
+  private readonly sessionSettings: SessionSettings
   private readonly permissionTimeoutMs: number
   private readonly turnTimeoutMs: number
   private readonly logger: Logger
@@ -184,16 +160,21 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     this.extensionHandler = options.extensionHandler
 
     this.resolvePermission = options.resolvePermission
-    this.resolveSessionMode = options.resolveSessionMode
-    this.requireSessionMode = options.requireSessionMode ?? false
-    this.resolveSessionModel = options.resolveSessionModel
-    this.resolveSessionConfig = options.resolveSessionConfig
     this.logger = resolveLogger(options.logger)
     this.observer = options.observer
     this.sessionEvents = new SessionUpdateEvents(options.roomId, this.observer)
     this.customSection = options.customSection
     this.sessionMeta = options.sessionMeta
     this.permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS
+    this.sessionSettings = {
+      provider: this.provider,
+      resolveSessionMode: options.resolveSessionMode,
+      requireSessionMode: options.requireSessionMode,
+      resolveSessionConfig: options.resolveSessionConfig,
+      resolveSessionModel: options.resolveSessionModel,
+      selectionTimeoutMs: this.permissionTimeoutMs,
+      logger: this.logger,
+    }
     this.turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS
   }
 
@@ -306,7 +287,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       } else {
         const replayLines = replayDebt ? this.replayLinesFor(message.id, replayDebt) : null
         if (replayDebt) {
-          this.safeWarn("acp_client.replay_seed", { roomId: context.roomId, lineCount: replayLines?.length ?? 0 })
+          this.logger.warn("acp_client.replay_seed", { roomId: context.roomId, lineCount: replayLines?.length ?? 0 })
         }
         const liveSections = replayLines ? framedReplay(replayLines, messageWithContext) : [messageWithContext]
         promptText = [this.buildSystemContext(context.roomId, message), ...liveSections].join("\n\n")
@@ -489,7 +470,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         await prompt.connection.cancel({ sessionId: prompt.sessionId })
         this.logger.debug("acp_client.cancel_sent", { roomId, sessionId: prompt.sessionId })
       } catch (error) {
-        this.safeWarn("acp_client.cancel_failed", { roomId, sessionId: prompt.sessionId, error: asErrorMessage(error) })
+        this.logger.warn("acp_client.cancel_failed", { roomId, sessionId: prompt.sessionId, error: asErrorMessage(error) })
         throw error
       }
     }
@@ -514,7 +495,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     const winner = await Promise.race([operation, cancelled])
     if (winner === TURN_CANCELLED) {
       void operation.catch((error: unknown) => {
-        this.safeWarn("acp_client.cancelled_turn_wait_failed", { roomId: this.roomId, error: asErrorMessage(error) })
+        this.logger.warn("acp_client.cancelled_turn_wait_failed", { roomId: this.roomId, error: asErrorMessage(error) })
         if (live) {
           this.discardFailedConnectionState(this.roomId, live, error)
         }
@@ -603,7 +584,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     const key = this.sessionKey(generation, sessionId)
     const routedRoomId = this.sessionToRoom.get(key)
     if (routedRoomId !== undefined && routedRoomId !== roomId) {
-      this.safeWarn("refusing to route one ACP session to a second room", {
+      this.logger.warn("refusing to route one ACP session to a second room", {
         sessionId,
         roomId,
         routedRoomId,
@@ -782,7 +763,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         // Retired first, so a throwing observer cannot keep Band access alive.
         this.retireConnection(connection, live.generation)
         if (exitedOnItsOwn) {
-          this.safeWarn("acp_client.process_exited_on_its_own", { roomId: this.roomId })
+          this.logger.warn("acp_client.process_exited_on_its_own", { roomId: this.roomId })
           this.reportRoomFailed(PROCESS_EXITED_ERROR)
         }
       })
@@ -793,7 +774,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       try {
         await (handle ? stoppingBackendFirst(handle, backend) : backend)?.stop()
       } catch (stopError) {
-        this.safeWarn("acp_client.handle_stop_after_handshake_failure", { error: asErrorMessage(stopError) })
+        this.logger.warn("acp_client.handle_stop_after_handshake_failure", { error: asErrorMessage(stopError) })
       }
       // A stop or cleanup ended this attempt on purpose, whatever error that surfaced as.
       const superseded = attempt.signal.aborted || generation !== this.connectionGeneration
@@ -879,7 +860,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         const restoredKey = this.sessionKey(connectionGeneration, existingSessionId)
         this.activeSessions.add(restoredKey)
         try {
-          await this.configureSession(live, roomId, existingSessionId, restored.modes, restored.configOptions)
+          await this.configureOrCloseSession(live, roomId, existingSessionId, restored.modes, restored.configOptions)
         } catch (error) {
           // The failed turn unlinks this session, so the room's next session
           // would not know it replaced one that held a transcript.
@@ -915,7 +896,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     if (existingSessionId) {
       this.oweReplay(roomId, existingSessionId, history)
     }
-    await this.configureSession(live, roomId, created.sessionId, created.modes, created.configOptions)
+    await this.configureOrCloseSession(live, roomId, created.sessionId, created.modes, created.configOptions)
     return created.sessionId
   }
 
@@ -925,27 +906,22 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     if (!this.replaySource.has(roomId)) {
       this.replaySource.set(roomId, history)
     }
-    this.safeWarn("acp_client.replay_armed", { roomId, previousSessionId })
+    this.logger.warn("acp_client.replay_armed", { roomId, previousSessionId })
   }
 
   // Applies the caller's mode, config and model choices to a session the agent
   // just created or restored. A failure closes the agent's copy too: with
   // nothing left to prompt it, it would leak, and claude-agent-acp starts a
   // CLI process per session.
-  private async configureSession(
+  private async configureOrCloseSession(
     live: LiveConnection,
     roomId: string,
     sessionId: string,
     modes: SessionModeState | null | undefined,
     configOptions: readonly SessionConfigOption[] | null | undefined,
   ): Promise<void> {
-    const { connection } = live
     try {
-      await this.configureSessionMode(roomId, sessionId, modes, connection)
-      await this.configureSessionConfig(roomId, sessionId, configOptions, connection)
-      if (!this.resolveSessionConfig) {
-        await this.configureSessionModel(roomId, sessionId, configOptions, connection)
-      }
+      await configureSession(this.sessionSettings, { roomId, sessionId, connection: live.connection, modes, configOptions })
     } catch (error) {
       await this.closeFailedSession(live, roomId, sessionId, error)
       throw error
@@ -965,39 +941,9 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       )
     } catch (error) {
       if (this.live === live) {
-        this.safeWarn("acp_client.session_close_failed", { roomId, sessionId, error: String(error) })
+        this.logger.warn("acp_client.session_close_failed", { roomId, sessionId, error: String(error) })
       }
     }
-  }
-
-  private async configureSessionConfig(
-    roomId: string,
-    sessionId: string,
-    configOptions: readonly SessionConfigOption[] | null | undefined,
-    connection: ClientSideConnection,
-  ): Promise<void> {
-    if (!this.resolveSessionConfig || !Array.isArray(configOptions) || configOptions.length === 0) {
-      return
-    }
-    const advertisedOptions: readonly SessionConfigOption[] = configOptions
-
-    const selections = await this.resolveManualSelection(
-      "resolveSessionConfig",
-      (signal) => this.resolveSessionConfig!({ roomId, sessionId, configOptions: advertisedOptions }, signal),
-      connection.signal,
-    )
-    if (!selections) {
-      return
-    }
-
-    await applySessionConfigSelections({
-      provider: this.provider,
-      sessionId,
-      catalog: advertisedOptions,
-      selections,
-      setOption: (params) => connection.setSessionConfigOption(params),
-      timeoutMs: SESSION_CALL_TIMEOUT_MS,
-    })
   }
 
   // What a failed turn leaves behind on its connection, whether it failed in
@@ -1044,7 +990,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     this.pruneConnectionGeneration(generation)
     abandon(
       () => live.handle.stop(),
-      (error) => this.safeWarn("acp_client.retired_connection_stop_failed", { error: asErrorMessage(error) }),
+      (error) => this.logger.warn("acp_client.retired_connection_stop_failed", { error: asErrorMessage(error) }),
     )
   }
 
@@ -1062,217 +1008,6 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
 
     if (!this.linkSession(roomId, sessionId, connectionGeneration, client)) {
       throw new Error(`ACP session "${sessionId}" could not be linked to room "${roomId}": already routed elsewhere`)
-    }
-  }
-
-  // Best-effort unless `requireSessionMode`: then every way the selected mode
-  // could fail to take effect throws `AcpSessionConfigError`, before the
-  // session's first prompt. Otherwise never throws, so a mode switch going
-  // wrong can't take a session establishment down with it.
-  private async configureSessionMode(
-    roomId: string,
-    sessionId: string,
-    modes: SessionModeState | null | undefined,
-    connection: ClientSideConnection,
-  ): Promise<void> {
-    const resolve = this.resolveSessionMode
-    if (!resolve) {
-      return
-    }
-    const required = this.requireSessionMode
-
-    // Defensive, not just typed: `modes` comes straight off an unvalidated
-    // JSON-RPC response from the spawned agent process (the ACP client does
-    // no runtime schema check), so a non-conforming agent can send
-    // `availableModes` missing, null, or containing a null entry despite the
-    // type guaranteeing an `Array<SessionMode>`.
-    const availableModes = Array.isArray(modes?.availableModes) ? modes.availableModes : []
-    if (!modes || availableModes.length === 0) {
-      if (required) throw this.modeError(sessionId, "The agent offers no session modes, and a mode is required.")
-      return
-    }
-
-    const selectedModeId = await this.resolveManualSelection(
-      "resolveSessionMode",
-      (signal) => resolve({
-        roomId,
-        sessionId,
-        currentModeId: modes.currentModeId,
-        modes: availableModes,
-      }, signal),
-      connection.signal,
-    )
-    if (!selectedModeId) {
-      if (required) throw this.modeError(sessionId, "No session mode was selected, and a mode is required.")
-      return
-    }
-    if (selectedModeId === modes.currentModeId) {
-      return
-    }
-
-    if (!availableModes.some((mode) => mode?.id === selectedModeId)) {
-      if (required) throw this.modeError(sessionId, `Session mode "${selectedModeId}" is not offered by the agent.`, selectedModeId)
-      // Warned, not silent: otherwise a caller-selected mode id silently
-      // failing to apply has no signal at all.
-      this.safeWarn("resolveSessionMode selected a mode id this session does not advertise", {
-        sessionId,
-        selectedModeId,
-        availableModeIds: availableModes.map((mode) => mode?.id),
-      })
-      return
-    }
-
-    try {
-      await withTimeout(
-        connection.setSessionMode({ sessionId, modeId: selectedModeId }),
-        SESSION_CALL_TIMEOUT_MS,
-        `setSessionMode did not respond within ${SESSION_CALL_TIMEOUT_MS}ms`,
-      )
-    } catch (error) {
-      if (required) throw this.modeError(sessionId, `The agent did not switch to session mode "${selectedModeId}".`, selectedModeId, error)
-      this.safeWarn("failed to switch session into the selected mode", {
-        sessionId,
-        selectedModeId,
-        error: String(error),
-      })
-    }
-  }
-
-  private modeError(sessionId: string, message: string, selectedValue?: string, cause?: unknown): AcpSessionConfigError {
-    return new AcpSessionConfigError({
-      provider: this.provider,
-      sessionId,
-      optionId: "mode",
-      message,
-      ...(selectedValue === undefined ? {} : { selectedValue }),
-      ...(cause === undefined ? {} : { cause }),
-    })
-  }
-
-  // Best-effort, never throws (unlike `configureSessionMode` under
-  // `requireSessionMode`), so a model switch going wrong can't take a session
-  // establishment down with it. Reads the model catalog off `configOptions` (the stable, generic
-  // mechanism every ACP protocol version from this repo's actual pin through
-  // npm's current latest carries), not the separate `unstable_`-prefixed
-  // `SessionModelState` field, which real agents don't populate — see
-  // `ACPModelRequest`'s doc comment for why.
-  private async configureSessionModel(
-    roomId: string,
-    sessionId: string,
-    configOptions: readonly SessionConfigOption[] | null | undefined,
-    connection: ClientSideConnection,
-  ): Promise<void> {
-    if (!this.resolveSessionModel || !Array.isArray(configOptions)) {
-      return
-    }
-
-    const modelOption = configOptions.find(isModelConfigOption) ?? configOptions.find(isModelConfigOptionById)
-    if (!modelOption) {
-      return
-    }
-
-    // Defensive, not just typed: same reasoning as `configureSessionMode`'s
-    // `availableModes` guard above — the ACP client does no runtime schema
-    // check on an agent's JSON-RPC response.
-    const availableModels = flattenConfigSelectOptions(modelOption.options)
-    if (availableModels.length === 0) {
-      return
-    }
-
-    const selectedModelId = await this.resolveManualSelection(
-      "resolveSessionModel",
-      (signal) => this.resolveSessionModel!({
-        roomId,
-        sessionId,
-        currentModelId: modelOption.currentValue,
-        models: availableModels,
-      }, signal),
-      connection.signal,
-    )
-    if (!selectedModelId || selectedModelId === modelOption.currentValue) {
-      return
-    }
-
-    if (!availableModels.some((model) => model?.value === selectedModelId)) {
-      this.safeWarn("resolveSessionModel selected a model id this session does not advertise", {
-        sessionId,
-        selectedModelId,
-        availableModelIds: availableModels.map((model) => model?.value),
-      })
-      return
-    }
-
-    try {
-      await withTimeout(
-        connection.setSessionConfigOption({ sessionId, configId: modelOption.id, value: selectedModelId }),
-        SESSION_CALL_TIMEOUT_MS,
-        `setSessionConfigOption did not respond within ${SESSION_CALL_TIMEOUT_MS}ms`,
-      )
-    } catch (error) {
-      this.safeWarn("failed to switch session into the selected model", {
-        sessionId,
-        selectedModelId,
-        error: String(error),
-      })
-    }
-  }
-
-  private async resolveManualSelection<T>(
-    hookName: string,
-    resolver: (signal: AbortSignal) => Promise<T | undefined>,
-    signal: AbortSignal,
-  ): Promise<T | undefined> {
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    signal.addEventListener("abort", abort, { once: true })
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    try {
-      const cancelled = new Promise<undefined>((resolve) => {
-        controller.signal.addEventListener("abort", () => resolve(undefined), { once: true })
-      })
-      // `addEventListener` only catches a *future* abort. `signal` (the
-      // connection's) can already be aborted by the time this runs — mode
-      // and model establishment both race against the same
-      // `connection.signal` in sequence, so a connection drop during the
-      // first wait leaves the second wait registering its listener on an
-      // already-fired signal, which never redelivers the past event.
-      // Checked synchronously too, mirroring `ClientSideConnection.signal`'s
-      // own documented usage pattern — but only *after* `cancelled` above
-      // has its own listener on `controller.signal` in place, since
-      // `abort()` fires that signal's one-shot event immediately and a
-      // listener added afterward would miss it the same way.
-      if (signal.aborted) {
-        abort()
-      }
-      const timeout = new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), this.permissionTimeoutMs)
-      })
-      let settled = false
-      const resolved = await Promise.race([
-        Promise.resolve().then(() => resolver(controller.signal)).then((chosenId) => {
-          // Mirrors `discardLateAnswer`'s reasoning for `resolvePermission`:
-          // a hook that answers after `timeout`/`cancelled` already won the
-          // race can no longer be honoured — `Promise.race` has already
-          // discarded this value either way — but logging is what makes a
-          // "my selection did nothing" report explicable instead of silent.
-          if (settled && chosenId !== undefined) {
-            this.safeWarn(`${hookName} answered after the request was abandoned; discarding`, { chosenId })
-          }
-          return chosenId
-        }).catch((error) => {
-          this.safeWarn(`${hookName} threw; preserving the harness default`, { error: String(error) })
-          return undefined
-        }),
-        timeout,
-        cancelled,
-      ])
-      settled = true
-      return resolved
-    } finally {
-      clearTimeout(timer)
-      signal.removeEventListener("abort", abort)
-      controller.abort()
     }
   }
 
@@ -1322,7 +1057,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       const restored = await raceAgainstConnectionClose(connection, restore())
       return { ok: true, modes: restored?.modes, configOptions: restored?.configOptions }
     } catch (error) {
-      this.safeWarn("acp_client.session_restore_failed", { sessionId, error: asErrorMessage(error) })
+      this.logger.warn("acp_client.session_restore_failed", { sessionId, error: asErrorMessage(error) })
       return { ok: false }
     }
   }
@@ -1374,7 +1109,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     const tools = roomId === undefined ? undefined : this.roomTools.get(roomId)
 
     if (roomId === undefined || !tools) {
-      this.safeWarn("cancelling a permission request that maps to no live room", {
+      this.logger.warn("cancelling a permission request that maps to no live room", {
         sessionId: params.sessionId,
         toolName: params.toolCall?.title,
         sessionActive: isActive,
@@ -1415,7 +1150,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       try {
         response = await this.handlePermissionRequest(tools, roomId, params, turn, controller, key)
       } catch (error) {
-        this.safeWarn("permission handling failed; cancelling the request", {
+        this.logger.warn("permission handling failed; cancelling the request", {
           sessionId: params.sessionId,
           roomId,
           error: String(error),
@@ -1487,7 +1222,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         auto_allowed: autoSelection !== undefined && autoSelection !== null,
       }).catch((error) => {
         requestEventFailed = true
-        this.safeWarn("failed to post the permission-requested event; cancelling the request", {
+        this.logger.warn("failed to post the permission-requested event; cancelling the request", {
           roomId,
           sessionId: params.sessionId,
           error: String(error),
@@ -1537,7 +1272,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     if (!options.some((option) => option.optionId === chosenId)) {
       // Warned, not silent: a consumer whose chosen id never applies looks
       // exactly like a user who dismissed the prompt.
-      this.safeWarn("resolvePermission chose an option this request does not offer", {
+      this.logger.warn("resolvePermission chose an option this request does not offer", {
         ...context,
         chosenId,
         optionIds: options.map((option) => option.optionId),
@@ -1546,20 +1281,6 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     }
 
     return { outcome: { outcome: "selected", optionId: chosenId } }
-  }
-
-  // A caller-supplied `Logger` isn't guaranteed to be synchronous or
-  // non-throwing. Every best-effort warning in this file routes through here
-  // so one failing sink — a synchronous throw, or an `async` implementation
-  // rejecting (the `Logger` interface's `void` return type permits either;
-  // a bare try/catch only ever catches the former) — can't turn a warning
-  // into an unhandled rejection in its place.
-  private safeWarn(message: string, context?: Record<string, unknown>): void {
-    try {
-      Promise.resolve(this.logger.warn(message, context)).catch(() => undefined)
-    } catch {
-      // ignore — see comment above
-    }
   }
 
   // Races the caller-supplied resolver against `controller`'s abort signal,
@@ -1591,7 +1312,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
           .then(() => this.resolvePermission!({ ...params, roomId }, controller.signal))
           .then((chosenId) => this.discardLateAnswer(chosenId, controller, roomId, params.sessionId))
           .catch((error) => {
-            this.safeWarn("resolvePermission threw; treating as no answer", { error: String(error) })
+            this.logger.warn("resolvePermission threw; treating as no answer", { error: String(error) })
             return undefined
           }),
         abandoned,
@@ -1622,7 +1343,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       return chosenId
     }
 
-    this.safeWarn("resolvePermission answered after the request was abandoned; discarding", {
+    this.logger.warn("resolvePermission answered after the request was abandoned; discarding", {
       roomId,
       sessionId,
       chosenId,
@@ -1724,29 +1445,3 @@ class AcpTurnTimeoutError extends Error {}
 class AcpTurnCancelledError extends Error {}
 
 const TURN_CANCELLED = Symbol("turn-cancelled")
-
-// Config option id/category convention real agents use for the model
-// selector (see `ACPModelRequest`'s doc comment).
-const MODEL_CONFIG_OPTION_KEY = "model"
-
-
-// `category` is the protocol's documented signal for "this is the model
-// selector" and takes priority; `isModelConfigOptionById` below is
-// consulted only as a fallback for an agent that omits `category` (the spec
-// explicitly allows that) — `category` is an open string, so an unrelated
-// option could otherwise be mismatched if both checks were given equal
-// priority in one predicate.
-function isModelConfigOption(
-  option: SessionConfigOption,
-): option is SessionConfigOption & SessionConfigSelect & { type: "select" } {
-  return isSessionConfigSelect(option) && option.category === MODEL_CONFIG_OPTION_KEY
-}
-
-// Fallback for an agent that omits `category` — real agents (claude-agent-acp)
-// key their model option `id: "model"` too. Only consulted when no entry
-// matches `isModelConfigOption` above.
-function isModelConfigOptionById(
-  option: SessionConfigOption,
-): option is SessionConfigOption & SessionConfigSelect & { type: "select" } {
-  return isSessionConfigSelect(option) && option.id === MODEL_CONFIG_OPTION_KEY
-}
