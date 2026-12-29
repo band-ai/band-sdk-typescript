@@ -1,13 +1,12 @@
 import { readdir } from "node:fs/promises";
 
-
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runUntilReleased } from "../../../src/adapters/shared/runUntilReleased";
 import { createDeferred } from "../../../src/core/deferred";
 import { NoopLogger } from "../../../src/core/logger";
 import { RECOVERY_SLOTS } from "../../../src/runtime/PlatformRuntime";
-import { agentJournalDir, identityDirectoryComponent } from "../../../src/runtime/journal/records";
+import { agentJournalDir, identityDirectoryComponent, JOURNAL_FILE_EXTENSION } from "../../../src/runtime/journal/records";
 import { TurnJournal } from "../../../src/runtime/journal/TurnJournal";
 import { RoomJournal } from "../../../src/runtime/journal/RoomJournal";
 import { JournalPublicationError } from "../../../src/runtime/journal/errors";
@@ -16,7 +15,8 @@ import { agentContactsTopic } from "@band-ai/band-sdk-core";
 import { AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
 import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { IDENTITY, flushMicrotasks, interceptJournalAppends } from "../../support/utils/turnJournalSupport";
-import { KILL, MENTION, OWNER, ROOM, journalRecords, reported, seedJournal, startProcess } from "../../support/utils/turnJournalRuntime";
+import { KILL, MENTION, OWNER, ROOM, journalRecords, reported, seedJournal, startProcess, journalFile } from "../../support/utils/turnJournalRuntime";
+import path from "node:path";
 
 describe("the turn journal while a room's handling stops and starts", () => {
   it("records a reset turn's late reply when its journal reopens for it, leaving the message unmarked", async () => {
@@ -324,5 +324,38 @@ describe("a room left while work in it still needs its journal", () => {
 
     const successor = await new TurnJournal(journalDir, AGENT_ID).activate(IDENTITY);
     await successor.close();
+  });
+});
+
+describe("an unresolved publication with no inbound to ride on", () => {
+  it("admits rooms without journals, creating no file and holding no handle for them", async () => {
+    const platform = BandPlatform.host([person(OWNER)]);
+    const room = await platform.room(ROOM);
+    const idleRooms = [1, 2, 3, 4, 5].map((n) => `idle-${n}`);
+    for (const id of idleRooms) await platform.room(id);
+    const journalDir = tmpRoot();
+    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
+    const { runtime, events } = await startProcess(platform, journalDir, async ({ tools }) => {
+      await tools.sendMessage("answered", ["@owner"]);
+    });
+    // Wait until every room's admission has been observed — not a fixed sleep.
+    const expected = [ROOM, ...idleRooms];
+    await events.until(() => {
+      const joined = new Set(events.entries.flatMap((event) => (event.type === "room.joined" ? [event.roomId] : [])));
+      return expected.every((roomId) => joined.has(roomId));
+    });
+    expect(await room.outcome(inbound)).toBe("processed");
+
+    // Opening a room's journal creates its file: the room that replied has one,
+    // so a room without one never had a handle opened on it.
+    const journalFiles = async (): Promise<string[]> => {
+      const agentDir = agentJournalDir(journalDir, AGENT_ID);
+      const names = await readdir(agentDir, { recursive: true });
+      return names.filter((name) => name.endsWith(JOURNAL_FILE_EXTENSION)).map((name) => path.join(agentDir, name));
+    };
+    expect(await journalFiles()).toEqual([journalFile(journalDir)]);
+
+    await runtime.stop(KILL);
+    expect(await journalFiles()).toEqual([journalFile(journalDir)]);
   });
 });

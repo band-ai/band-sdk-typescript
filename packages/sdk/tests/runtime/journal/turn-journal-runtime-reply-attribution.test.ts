@@ -11,14 +11,9 @@ import { TurnJournal } from "../../../src/runtime/journal/TurnJournal";
 import { RoomJournal } from "../../../src/runtime/journal/RoomJournal";
 import { agentContactsTopic } from "@band-ai/band-sdk-core";
 import { AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
-import type { HeldCall } from "../../support/utils/callHolds";
 import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { IDENTITY, holdJournalAppend, journalLines, openRoom } from "../../support/utils/turnJournalSupport";
-import { KILL, MENTION, OTHER_ROOM, OWNER, ROOM, journalFile, journalRecords, reported, seedRoomRecords, startProcess, type Handler } from "../../support/utils/turnJournalRuntime";
-
-const answers: Handler = async ({ tools }) => {
-  await tools.sendMessage("answered", ["@owner"]);
-};
+import { KILL, MENTION, OTHER_ROOM, OWNER, ROOM, journalFile, answers, journalRecords, startProcess } from "../../support/utils/turnJournalRuntime";
 
 describe("what the turn journal records and reports", () => {
   it("records no end for a turn that hands its reply to later work, so a restart answers its message again", async () => {
@@ -82,119 +77,6 @@ describe("what the turn journal records and reports", () => {
     expect(otherLines.map((line) => String(line.t))).toEqual(["reply.intent", "reply.settled", "turn.done"]);
     expect(String((otherLines[0] as { messageId: string }).messageId)).toBe(second);
     expect(String((otherLines[2] as { messageId: string }).messageId)).toBe(second);
-  });
-
-  it("reports each unresolved publication once, however many the earlier turn began", async () => {
-    const platform = BandPlatform.host([person(OWNER)]);
-    const room = await platform.room(ROOM);
-    const journalDir = tmpRoot();
-    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
-    // An earlier process began two replies to the inbound and recorded neither's outcome.
-    await seedRoomRecords(journalDir, ROOM, async (journal) => {
-      await journal.beginReply(inbound);
-      await journal.beginReply(inbound);
-    });
-
-    // The fence is the turn's own: the restarted turn reruns and posts its reply.
-    const { events } = await startProcess(platform, journalDir, answers);
-
-    expect(await room.outcome(inbound)).toBe("processed");
-    // Each publication the journal still cannot confirm is reported, none hidden under an older marker.
-    expect(reported(events)).toEqual([
-      { type: "delivery.unrecorded", roomId: ROOM, messageId: inbound },
-      { type: "delivery.unrecorded", roomId: ROOM, messageId: inbound },
-    ]);
-    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
-    expect(await journalRecords(journalDir)).toEqual([
-      "reply.intent", "reply.intent", "publication.reported", "publication.reported",
-      "reply.intent", "reply.settled", "turn.done",
-    ]);
-  });
-
-  it("reports an unrecorded reply when the journal reopens for its message, though the turn was stopped before it started", async () => {
-    const platform = BandPlatform.host([person(OWNER)]);
-    const room = await platform.room(ROOM);
-    const journalDir = tmpRoot();
-    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
-    await seedRoomRecords(journalDir, ROOM, (room) => room.beginReply(inbound));
-    const claim = room.holdProcessing(inbound);
-    const { events, handled } = await startProcess(platform, journalDir, answers);
-    await claim.sending;
-
-    platform.control("stop", ROOM);
-    await events.next((event) => event.type === "room.paused");
-    claim.release();
-    platform.control("play", ROOM);
-
-    await platform.rest.settled.next((settled) => settled.messageId === inbound && settled.outcome === "processed");
-    expect(handled).toEqual([inbound]);
-    expect(reported(events)).toHaveLength(1);
-    // The report stands on the journal's reopen for the message, ahead of the attempt that answers it.
-    const report = events.entries.findIndex((event) => event.type === "delivery.unrecorded");
-    const started = events.entries.findIndex((event) => event.type === "turn.started");
-    expect(report).toBeLessThan(started);
-  });
-
-  it("reports an unrecorded reply even when an interrupt consumes its message", async () => {
-    const platform = BandPlatform.host([person(OWNER)]);
-    const room = await platform.room(ROOM);
-    const journalDir = tmpRoot();
-    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
-    await seedRoomRecords(journalDir, ROOM, (room) => room.beginReply(inbound));
-    const claim = room.holdProcessing(inbound);
-    const { events, handled } = await startProcess(platform, journalDir, answers);
-    await claim.sending;
-
-    platform.control("interrupt", ROOM);
-    const mark = room.holdNextProcessed();
-    claim.release();
-    await mark.sending;
-    mark.release();
-
-    expect(await room.outcome(inbound)).toBe("processed");
-    expect(handled).toEqual([]);
-    // The journal was reopened for the message its turn consumed; its uncertainty is exposed, independent of the settlement.
-    expect(reported(events)).toEqual([{ type: "delivery.unrecorded", roomId: ROOM, messageId: inbound }]);
-    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "publication.reported", "turn.done"]);
-  });
-
-  it("refuses a reply cut short while its mentions resolve, recording nothing for it, and answers on play", async () => {
-    const platform = BandPlatform.host([person(OWNER), person("bob")]);
-    const room = await platform.room(ROOM, [person(OWNER)]);
-    const journalDir = tmpRoot();
-    const lookup = createDeferred<HeldCall<[roomId: string]>>();
-    const refused = createDeferred<unknown>();
-    let turns = 0;
-    const { events, handled } = await startProcess(platform, journalDir, async ({ tools }) => {
-      turns += 1;
-      if (turns > 1) {
-        await tools.sendMessage("answered", ["@owner"]);
-        return;
-      }
-      // Bob joined without the agent hearing of it, so mentioning him fetches the room's participants.
-      await platform.rest.addChatParticipant(ROOM, { participantId: "bob" });
-      lookup.resolve(platform.rest.participantHolds.hold(() => true));
-      await tools.sendMessage("late", ["@bob"]).then(refused.resolve, refused.resolve);
-    });
-    const inbound = await room.say(OWNER, `${MENTION} hello`);
-    const fetch = await lookup.promise;
-    await fetch.sending;
-
-    platform.control("stop", ROOM);
-    await events.next((event) => event.type === "turn.stopped");
-    fetch.release();
-
-    // The turn was cut short before its reply began: it is refused with no intent recorded,
-    // so nothing stands to report.
-    const error = await refused.promise;
-    expect(String(error)).toContain("cut short");
-    expect(await journalRecords(journalDir)).toEqual([]);
-    platform.control("play", ROOM);
-    expect(await room.outcome(inbound)).toBe("processed");
-    expect(handled).toEqual([inbound, inbound]);
-    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
-    expect(reported(events)).toEqual([]);
-    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "reply.settled", "turn.done"]);
   });
 
   it("opens nothing for an earlier run's late reply once a stop superseded the next start", async () => {
@@ -308,5 +190,25 @@ describe("a reply's origin across turns", () => {
     const lines = await journalLines(journalFile(journalDir, hubRoomId as string));
     expect(lines.filter((line) => line.t === "reply.intent").map((line) => String(line.messageId))).toEqual([one]);
     expect(lines.filter((line) => line.t === "reply.settled").map((line) => String(line.messageId))).toEqual([one]);
+  });
+});
+
+describe("the turn journal across a restart", () => {
+  it("records no reply for a send refused before its post, by validation or by a mention the room lacks", async () => {
+    const platform = BandPlatform.host([person(OWNER)]);
+    const room = await platform.room(ROOM);
+    const journalDir = tmpRoot();
+    await startProcess(platform, journalDir, async (args) => {
+      // Empty mentions fail the call's validation before any publication begins.
+      await args.tools.executeToolCall("band_send_message", { content: "unaddressed", mentions: [] });
+      // A mention the room lacks fails its resolution, before any publication begins.
+      await args.tools.sendMessage("unaddressed", ["@nobody"]).catch(() => undefined);
+      await args.tools.sendMessage("answered", ["@owner"]);
+    });
+
+    expect(await room.outcome(await room.say(OWNER, `${MENTION} hello`))).toBe("processed");
+
+    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
+    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "reply.settled", "turn.done"]);
   });
 });

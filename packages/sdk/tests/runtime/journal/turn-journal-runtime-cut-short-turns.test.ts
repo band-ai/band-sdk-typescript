@@ -382,3 +382,44 @@ describe("a reply still resolving its mentions when its turn is cut short", () =
     expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
   });
 });
+
+describe("what the turn journal records and reports", () => {
+  it("refuses a reply cut short while its mentions resolve, recording nothing for it, and answers on play", async () => {
+    const platform = BandPlatform.host([person(OWNER), person("bob")]);
+    const room = await platform.room(ROOM, [person(OWNER)]);
+    const journalDir = tmpRoot();
+    const lookup = createDeferred<HeldCall<[roomId: string]>>();
+    const refused = createDeferred<unknown>();
+    let turns = 0;
+    const { events, handled } = await startProcess(platform, journalDir, async ({ tools }) => {
+      turns += 1;
+      if (turns > 1) {
+        await tools.sendMessage("answered", ["@owner"]);
+        return;
+      }
+      // Bob joined without the agent hearing of it, so mentioning him fetches the room's participants.
+      await platform.rest.addChatParticipant(ROOM, { participantId: "bob" });
+      lookup.resolve(platform.rest.participantHolds.hold(() => true));
+      await tools.sendMessage("late", ["@bob"]).then(refused.resolve, refused.resolve);
+    });
+    const inbound = await room.say(OWNER, `${MENTION} hello`);
+    const fetch = await lookup.promise;
+    await fetch.sending;
+
+    platform.control("stop", ROOM);
+    await events.next((event) => event.type === "turn.stopped");
+    fetch.release();
+
+    // The turn was cut short before its reply began: it is refused with no intent recorded,
+    // so nothing stands to report.
+    const error = await refused.promise;
+    expect(String(error)).toContain("cut short");
+    expect(await journalRecords(journalDir)).toEqual([]);
+    platform.control("play", ROOM);
+    expect(await room.outcome(inbound)).toBe("processed");
+    expect(handled).toEqual([inbound, inbound]);
+    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
+    expect(reported(events)).toEqual([]);
+    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "reply.settled", "turn.done"]);
+  });
+});

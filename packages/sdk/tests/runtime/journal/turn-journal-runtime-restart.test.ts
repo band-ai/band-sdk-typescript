@@ -184,24 +184,6 @@ describe("the turn journal across a restart", () => {
     expect(handled).toEqual([]);
   });
 
-  it("records no reply for a send refused before its post, by validation or by a mention the room lacks", async () => {
-    const platform = BandPlatform.host([person(OWNER)]);
-    const room = await platform.room(ROOM);
-    const journalDir = tmpRoot();
-    await startProcess(platform, journalDir, async (args) => {
-      // Empty mentions fail the call's validation before any publication begins.
-      await args.tools.executeToolCall("band_send_message", { content: "unaddressed", mentions: [] });
-      // A mention the room lacks fails its resolution, before any publication begins.
-      await args.tools.sendMessage("unaddressed", ["@nobody"]).catch(() => undefined);
-      await args.tools.sendMessage("answered", ["@owner"]);
-    });
-
-    expect(await room.outcome(await room.say(OWNER, `${MENTION} hello`))).toBe("processed");
-
-    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
-    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "reply.settled", "turn.done"]);
-  });
-
 });
 
 describe("the turn journal when Band serves a message again", () => {

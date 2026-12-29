@@ -1,5 +1,3 @@
-import { readdir } from "node:fs/promises";
-import path from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -9,14 +7,13 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred } from "../../../src/core/deferred";
 import { relayReply } from "../../../src/core/turn";
 import { createBandSdkMcpServer } from "../../../src/mcp/sdk";
-import { JOURNAL_FILE_EXTENSION, agentJournalDir } from "../../../src/runtime/journal/records";
 import { TurnJournal } from "../../../src/runtime/journal/TurnJournal";
 import { RoomJournal } from "../../../src/runtime/journal/RoomJournal";
 import { DeliveryUnknownError } from "../../../src/core/deliveryFailedError";
 import { AGENT_ID, BandPlatform, person } from "../../support/fakes/band/bandPlatform";
 import { tmpRoot } from "../../support/utils/tempWorkspace";
 import { IDENTITY, flushMicrotasks, openRoom } from "../../support/utils/turnJournalSupport";
-import { KILL, MENTION, OWNER, ROOM, failJournalAppends, journalFile, journalRecords, posted, reported, seedRoomRecords, serviceUnavailable, startProcess, type Handler } from "../../support/utils/turnJournalRuntime";
+import { KILL, MENTION, OWNER, ROOM, failJournalAppends, journalRecords, posted, reported, seedRoomRecords, serviceUnavailable, startProcess, type Handler, answers } from "../../support/utils/turnJournalRuntime";
 
 describe("a turn's parallel replies", () => {
   type Reply = (tools: Parameters<Handler>[0]["tools"], content: string) => Promise<unknown>;
@@ -279,35 +276,80 @@ describe("an unresolved publication with no inbound to ride on", () => {
     expect(reported(events)).toEqual([{ type: "delivery.unrecorded", roomId: ROOM, messageId: "m-race" }]);
     expect(await journalRecords(journalDir)).toEqual(["reply.intent", "reply.unknown", "publication.reported"]);
   });
+});
 
-  it("admits rooms without journals, creating no file and holding no handle for them", async () => {
+describe("what the turn journal records and reports", () => {
+  it("reports each unresolved publication once, however many the earlier turn began", async () => {
     const platform = BandPlatform.host([person(OWNER)]);
     const room = await platform.room(ROOM);
-    const idleRooms = [1, 2, 3, 4, 5].map((n) => `idle-${n}`);
-    for (const id of idleRooms) await platform.room(id);
     const journalDir = tmpRoot();
     const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
-    const { runtime, events } = await startProcess(platform, journalDir, async ({ tools }) => {
-      await tools.sendMessage("answered", ["@owner"]);
+    // An earlier process began two replies to the inbound and recorded neither's outcome.
+    await seedRoomRecords(journalDir, ROOM, async (journal) => {
+      await journal.beginReply(inbound);
+      await journal.beginReply(inbound);
     });
-    // Wait until every room's admission has been observed — not a fixed sleep.
-    const expected = [ROOM, ...idleRooms];
-    await events.until(() => {
-      const joined = new Set(events.entries.flatMap((event) => (event.type === "room.joined" ? [event.roomId] : [])));
-      return expected.every((roomId) => joined.has(roomId));
-    });
+
+    // The fence is the turn's own: the restarted turn reruns and posts its reply.
+    const { events } = await startProcess(platform, journalDir, answers);
+
     expect(await room.outcome(inbound)).toBe("processed");
+    // Each publication the journal still cannot confirm is reported, none hidden under an older marker.
+    expect(reported(events)).toEqual([
+      { type: "delivery.unrecorded", roomId: ROOM, messageId: inbound },
+      { type: "delivery.unrecorded", roomId: ROOM, messageId: inbound },
+    ]);
+    expect(room.messages.map((posted) => posted.content)).toEqual(["answered"]);
+    expect(await journalRecords(journalDir)).toEqual([
+      "reply.intent", "reply.intent", "publication.reported", "publication.reported",
+      "reply.intent", "reply.settled", "turn.done",
+    ]);
+  });
 
-    // Opening a room's journal creates its file: the room that replied has one,
-    // so a room without one never had a handle opened on it.
-    const journalFiles = async (): Promise<string[]> => {
-      const agentDir = agentJournalDir(journalDir, AGENT_ID);
-      const names = await readdir(agentDir, { recursive: true });
-      return names.filter((name) => name.endsWith(JOURNAL_FILE_EXTENSION)).map((name) => path.join(agentDir, name));
-    };
-    expect(await journalFiles()).toEqual([journalFile(journalDir)]);
+  it("reports an unrecorded reply when the journal reopens for its message, though the turn was stopped before it started", async () => {
+    const platform = BandPlatform.host([person(OWNER)]);
+    const room = await platform.room(ROOM);
+    const journalDir = tmpRoot();
+    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
+    await seedRoomRecords(journalDir, ROOM, (room) => room.beginReply(inbound));
+    const claim = room.holdProcessing(inbound);
+    const { events, handled } = await startProcess(platform, journalDir, answers);
+    await claim.sending;
 
-    await runtime.stop(KILL);
-    expect(await journalFiles()).toEqual([journalFile(journalDir)]);
+    platform.control("stop", ROOM);
+    await events.next((event) => event.type === "room.paused");
+    claim.release();
+    platform.control("play", ROOM);
+
+    await platform.rest.settled.next((settled) => settled.messageId === inbound && settled.outcome === "processed");
+    expect(handled).toEqual([inbound]);
+    expect(reported(events)).toHaveLength(1);
+    // The report stands on the journal's reopen for the message, ahead of the attempt that answers it.
+    const report = events.entries.findIndex((event) => event.type === "delivery.unrecorded");
+    const started = events.entries.findIndex((event) => event.type === "turn.started");
+    expect(report).toBeLessThan(started);
+  });
+
+  it("reports an unrecorded reply even when an interrupt consumes its message", async () => {
+    const platform = BandPlatform.host([person(OWNER)]);
+    const room = await platform.room(ROOM);
+    const journalDir = tmpRoot();
+    const inbound = room.postBeforeConnect(OWNER, `${MENTION} hello`);
+    await seedRoomRecords(journalDir, ROOM, (room) => room.beginReply(inbound));
+    const claim = room.holdProcessing(inbound);
+    const { events, handled } = await startProcess(platform, journalDir, answers);
+    await claim.sending;
+
+    platform.control("interrupt", ROOM);
+    const mark = room.holdNextProcessed();
+    claim.release();
+    await mark.sending;
+    mark.release();
+
+    expect(await room.outcome(inbound)).toBe("processed");
+    expect(handled).toEqual([]);
+    // The journal was reopened for the message its turn consumed; its uncertainty is exposed, independent of the settlement.
+    expect(reported(events)).toEqual([{ type: "delivery.unrecorded", roomId: ROOM, messageId: inbound }]);
+    expect(await journalRecords(journalDir)).toEqual(["reply.intent", "publication.reported", "turn.done"]);
   });
 });

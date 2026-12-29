@@ -17,6 +17,7 @@ import { RecordLog } from "./recordLog";
 import { IDENTITY, diskFull, interceptJournalAppends, openRoom, recordTypes, roomFile } from "./turnJournalSupport";
 
 export const OWNER = "owner";
+/** Not `ROOM` of `turnJournalSupport.ts`, whose id has characters a file name must escape. */
 export const ROOM = "room-1";
 export const OTHER_ROOM = "room-2";
 export const MENTION = `@[[${AGENT_ID}]]`;
@@ -115,6 +116,11 @@ export function failJournalAppends(matches: (line: string) => boolean): Promise<
       ? Promise.reject(diskFull())
       : original.apply(self, args));
 }
+
+/** A turn that replies once. */
+export const answers: Handler = async ({ tools }) => {
+  await tools.sendMessage("answered", ["@owner"]);
+};
 
 /** One agent's journal seeded directly: what `seed` writes under the identity, owned by no process. */
 export async function seedRoomRecords(journalDir: string, roomId: string, seed: (room: RoomJournal) => Promise<unknown> | unknown): Promise<void> {
