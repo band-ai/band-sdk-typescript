@@ -1,8 +1,3 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createInterface } from "node:readline";
-import { Readable, Writable } from "node:stream";
-
 import type {
   ClientCapabilities,
   ClientSideConnection,
@@ -13,8 +8,6 @@ import type {
   RequestPermissionResponse,
   SessionConfigOption,
   SessionConfigSelect,
-  SessionConfigSelectOption,
-  SessionMode,
   SessionModeState,
 } from "@agentclientprotocol/sdk";
 
@@ -22,7 +15,7 @@ import { ACP_SESSION_EVENT, type ACPClientSessionState } from "../../converters/
 import type { AgentEventListener, RoomAgentIdentity } from "../../contracts/events";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import { resolveLogger, type Logger } from "../../core/logger";
-import { rethrowIfRecoverableTurnFailure, ValidationError } from "../../core/errors";
+import { rethrowIfRecoverableTurnFailure } from "../../core/errors";
 import { createDeferred, type Deferred } from "../../core/deferred";
 import { relayReply, type TurnTools } from "../../core/turn";
 import { renderSystemPrompt } from "../../runtime/prompts";
@@ -32,11 +25,9 @@ import { asErrorMessage } from "../../core/coercion";
 import { roomContextLines } from "../shared/roomContext";
 import { framedReplay } from "../shared/historyReplay";
 import { createRoomTurnLock } from "../shared/roomTurnLock";
-import { assertPermissionTimeoutMs, DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";
-import { assertTurnTimeoutMs } from "../shared/turnTimeout";
+import { DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";
 import { withTimeout } from "../shared/withTimeout";
 import { abandon } from "../shared/abandon";
-import { combineTeardownErrors, isolateTeardown } from "../../core/teardown";
 import { observeNativeToolCalls, recordBandToolCalls } from "./toolCalls";
 import { trackNativeActivity } from "../../runtime/workingState";
 import { FAILURE_CODE_TIMEOUT, agentFailure, reportTurnFailure } from "../../core/providerFailure";
@@ -46,14 +37,20 @@ import {
   applySessionConfigSelections,
   flattenConfigSelectOptions,
   isSessionConfigSelect,
-  type ACPConfigSelections as ReconciledACPConfigSelections,
 } from "./sessionConfigReconciliation";
 import { isBlankEventContent } from "../../contracts/chatEvents";
 import type { PlatformMessage } from "../../runtime/types";
 import type { McpToolRegistration } from "../../mcp/registrations";
-import { MCP_SERVER_NAME } from "../../contracts/toolSchemas";
 import { createBandMcpBackend, type BandMcpBackend } from "../../mcp/backends";
 import { ACP_PERMISSION_METHOD, BandACPClient, type PromptActivity } from "./client";
+import {
+  DEFAULT_TURN_TIMEOUT_MS,
+  type ACPConfigRequest,
+  type ACPConfigSelections,
+  type ACPModelRequest,
+  type ACPModeRequest,
+  type ACPRoomAgentOptions,
+} from "./clientOptions";
 import {
   choosePermissionOption,
   type ACPClientConnectionFactory,
@@ -63,16 +60,16 @@ import {
   type ACPPermissionEndReason,
   type ACPPermissionRequest,
 } from "./types";
-import { stopChildProcess } from "../shared/stopChildProcess";
+import { raceAgainstConnectionClose, retiresConnection, stoppingBackendFirst, type LiveConnection } from "./liveConnection";
 import { acpModule } from "./loader";
-import type { WorkspaceForRoom } from "../shared/roomWorkspace";
+import { buildSessionMcpServers, mcpTransport } from "./sessionMcpServers";
+import { createSubprocessConnection } from "./subprocessConnection";
 
-const DEFAULT_TURN_TIMEOUT_MS = 60 * 60_000;
 const CANCELLED_PERMISSION_RESPONSE: RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
 
 // The installed ACP SDK's `ClientSideConnection#sendRequest` has no timeout
 // of its own — it waits forever for a matching response id — so an RPC that
-// isn't waiting on a human (unlike `permissionTimeoutMs` above) still needs
+// isn't waiting on a human (unlike `permissionTimeoutMs`) still needs
 // its own bound. Order-of-magnitude match for `OpencodeAdapter`'s own
 // subprocess-handshake timeout: this is the same kind of wait, a local agent
 // process acknowledging an administrative call, not doing model inference.
@@ -86,135 +83,6 @@ const SESSION_CALL_TIMEOUT_MS = 10_000;
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 const CONNECTION_ATTEMPT_SUPERSEDED_ERROR = "ACP connection attempt superseded by stop()";
 const PROCESS_EXITED_ERROR = "The ACP agent process exited";
-// How much of a dying agent's stderr its exit warning carries.
-const STDERR_TAIL_LINES = 20;
-
-export interface ACPModeRequest {
-  roomId: string;
-  sessionId: string;
-  currentModeId: string;
-  modes: readonly SessionMode[];
-}
-
-export interface ACPModelRequest {
-  roomId: string;
-  sessionId: string;
-  currentModelId: string;
-  models: readonly SessionConfigSelectOption[];
-}
-
-export interface ACPConfigRequest {
-  roomId: string;
-  sessionId: string;
-  configOptions: readonly SessionConfigOption[];
-}
-
-export type ACPConfigSelections = ReconciledACPConfigSelections;
-
-export interface ACPClientAdapterBaseOptions {
-  /** Merged into the first-turn system context (character/persona sections for examples). */
-  customSection?: string;
-  /**
-   * Sent as `_meta` on every `session/new`, `session/load` and
-   * `session/resume`, for agents that read session settings from it. Its
-   * shape is the agent's own: claude-agent-acp, for one, reads
-   * `claudeCode.options` as Claude Agent SDK options (`model`, `effort`,
-   * `plugins`, `extraArgs`, ...). Unset sends no `_meta`.
-   */
-  sessionMeta?: Record<string, unknown>;
-  cwd?: string;
-  env?: Record<string, string>;
-  mcpServers?: McpServer[];
-  authMethod?: string | null;
-  enableMemoryTools?: boolean;
-  /** Exposes the room's board and task tools; Band serves them only with the `tasks` capability. */
-  enableTaskTools?: boolean;
-  enableMcpTools?: boolean;
-  additionalMcpTools?: McpToolRegistration[];
-  clientCapabilities?: ClientCapabilities;
-  // Called once per agent connection, with that room's workspace as `cwd`.
-  // Must start a process dedicated to that room: sharing one across rooms
-  // undoes the isolation this adapter exists for.
-  connectionFactory?: ACPClientConnectionFactory;
-  extensionHandler?: ACPClientExtensionHandler;
-  // Each room's agent runs in its own folder, `<cwd>/.band-workspaces/<roomId>`.
-  // Replaces that layout; must return an absolute path, which the adapter
-  // creates and gives to that one room. Cannot be combined with `cwd`.
-  workspaceForRoom?: WorkspaceForRoom;
-  // Omitted ⇒ every permission request auto-resolves via
-  // `choosePermissionOption`, unchanged from today. Set ⇒ each request is
-  // handed to this callback instead; its resolved id is used verbatim
-  // (including a reject-kind id — that's a real deny, not a cancel).
-  // `undefined` means only a genuine non-answer: dismissed, timed out,
-  // threw, or resolved to an id absent from this request's own options.
-  // `signal` aborts with an `ACPPermissionEndReason`: one of the four
-  // `ACPPermissionAbandonReason`s when the request is given up on, or
-  // `"settled"` once an answer has been taken. An answer arriving after the
-  // abort is discarded.
-  resolvePermission?: (request: ACPPermissionRequest, signal: AbortSignal) => Promise<string | undefined>;
-  // Only meaningful when `resolvePermission` is set. Defaults to
-  // `DEFAULT_PERMISSION_TIMEOUT_MS`.
-  permissionTimeoutMs?: number;
-  turnTimeoutMs?: number;
-  // ACP advertises session modes once a session is (re)established. This
-  // callback receives that harness-owned catalog and may select one before
-  // the session's first prompt. Omit it to preserve the harness's advertised
-  // current mode. Applied via ACP's `session/set_mode`. Unless
-  // `requireSessionMode`, it is best-effort: an id the agent doesn't
-  // advertise is ignored and a failed switch only logs a warning. One-time
-  // per session: an agent that later changes mode
-  // on its own (ACP's `current_mode_update`) is neither tracked nor
-  // re-asserted. A session's mode is therefore fixed for its lifetime —
-  // changing it means tearing the session down and establishing a new one.
-  resolveSessionMode?: (request: ACPModeRequest, signal: AbortSignal) => Promise<string | undefined>;
-  // Makes the mode binding: the session's first prompt is sent only once the
-  // mode `resolveSessionMode` selects is in effect. An agent that offers no
-  // modes, a selection that is missing or not offered, and a switch the agent
-  // refuses each fail the turn with `AcpSessionConfigError` (option id
-  // `"mode"`) instead of leaving the agent in its own default mode. Off by
-  // default.
-  requireSessionMode?: boolean;
-  // ACP advertises all user-selectable session configuration in one live
-  // catalog. Return values keyed by config id to apply before the first
-  // prompt, in the order the caller supplies them. Each successful
-  // `session/set_config_option` response becomes the catalog for the next
-  // selection. An invalid, removed, or rejected value fails the turn with a
-  // structured configuration error — never silently skipped or defaulted.
-  resolveSessionConfig?: (request: ACPConfigRequest, signal: AbortSignal) => Promise<ACPConfigSelections | undefined>;
-  // ACP advertises a session's model catalog (when the agent exposes one) as
-  // a `configOptions` entry categorized/keyed "model" — not via the SDK's
-  // separate, `@experimental`/`unstable_`-prefixed `SessionModelState`/
-  // `unstable_setSessionModel` API, which real agents (e.g. claude-agent-acp,
-  // pinned to a protocol version past where that API was removed) don't
-  // populate. This callback receives that flattened `configOptions` catalog
-  // and may select a model before the session's first prompt. Omit it to
-  // preserve the harness's advertised current model. Applied via ACP's
-  // `session/set_config_option`; ignored if the resolved id isn't
-  // advertised. Best-effort and one-time per session: a failed switch only
-  // logs a warning, and an agent that later changes its model on its own
-  // (ACP's `config_option_update`) is neither tracked nor re-asserted. A
-  // session's model is therefore fixed for its lifetime — changing it means
-  // tearing the session down and establishing a new one.
-  resolveSessionModel?: (request: ACPModelRequest, signal: AbortSignal) => Promise<string | undefined>;
-  logger?: Logger;
-}
-
-export interface ACPClientStdioOptions extends ACPClientAdapterBaseOptions {
-  command: string | string[];
-}
-
-export type ACPClientAdapterOptions = ACPClientStdioOptions;
-
-/** What one room's engine is built from: the adapter's options, bound to that room. */
-export interface ACPRoomAgentOptions extends Omit<ACPClientStdioOptions, "command" | "cwd" | "workspaceForRoom"> {
-  command: string[];
-  /** The room's claimed workspace; the agent process and every session run here. */
-  cwd: string;
-  roomId: string;
-  provider: string;
-  /** Where the room reports local events; nothing sent here is posted. Must not throw. */
-  observer: AgentEventListener;
-}
 
 /** The turn holding a room; `prompt` is set while its ACP prompt is in flight. */
 interface ActiveTurn {
@@ -452,7 +320,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       const promptSession = client.enterPromptSession(activeSessionId, this.promptActivity(tools))
       releasePrompt = promptSession.release
       const response = await withTimeout(
-        this.raceAgainstConnectionClose(connection, promptSession.run(async () => {
+        raceAgainstConnectionClose(connection, promptSession.run(async () => {
           // Set in the same synchronous step as the send, so no cancel can
           // land between the check above and the prompt.
           turn.prompt = { connection, sessionId: activeSessionId, sessionKey }
@@ -766,23 +634,6 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     return this.roomGeneration.get(roomId) === generation
   }
 
-  // The installed ACP SDK's `sendRequest` never rejects a pending call when
-  // its connection closes (no server response ever arrives to reject it
-  // with) — so a session-establishment RPC in flight when the subprocess
-  // dies would otherwise hang forever, wedging the room's `sessionsInFlight`
-  // entry along with it. Racing every such RPC against the connection's own
-  // `closed` promise gives it a real, prompt failure instead.
-  private raceAgainstConnectionClose<T>(connection: ClientSideConnection, operation: Promise<T>): Promise<T> {
-    let reject: (error: Error) => void = () => undefined
-    const closedRejection = new Promise<never>((_resolve, rejectFn) => {
-      reject = rejectFn
-    })
-    // A plain callback, not a thrown error inside the `.then` — so this
-    // derived promise itself never rejects and needs no `.catch` of its own.
-    void connection.closed.then(() => reject(new Error("ACP connection closed while a session operation was still in flight")))
-    return Promise.race([operation, closedRejection])
-  }
-
   private unlinkRoom(roomId: string): { sessionId: string; generation: number; client: BandACPClient | null } | undefined {
     const owner = this.roomToSession.get(roomId)
     if (owner) {
@@ -891,7 +742,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
         await handle.stop()
         throw new Error(CONNECTION_ATTEMPT_SUPERSEDED_ERROR)
       }
-      const initializeResult = await this.raceAgainstConnectionClose(connection, withTimeout(
+      const initializeResult = await raceAgainstConnectionClose(connection, withTimeout(
         connection.initialize({
           protocolVersion: acp.PROTOCOL_VERSION,
           clientCapabilities: this.clientCapabilities ?? {},
@@ -901,7 +752,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       ))
 
       if (this.authMethod) {
-        await this.raceAgainstConnectionClose(connection, withTimeout(
+        await raceAgainstConnectionClose(connection, withTimeout(
           connection.authenticate({ methodId: this.authMethod }),
           HANDSHAKE_TIMEOUT_MS,
           `ACP authenticate (${this.authMethod}) did not respond within ${HANDSHAKE_TIMEOUT_MS}ms: check the agent's credentials`,
@@ -1013,7 +864,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     history: ACPClientSessionState,
   ): Promise<string> {
     const { connection, client, generation: connectionGeneration } = live
-    const mcpServers = this.buildSessionMcpServers(live.backend)
+    const mcpServers = buildSessionMcpServers(this.mcpServers, live.backend)
     const cwd = this.cwd
 
     if (existingSessionId) {
@@ -1045,7 +896,7 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
     // mid-call (see `raceAgainstConnectionClose`'s own doc comment), which
     // would leave this room's `sessionsInFlight` entry — and the turn
     // awaiting it — permanently wedged.
-    const created = await this.raceAgainstConnectionClose(connection, connection.newSession({
+    const created = await raceAgainstConnectionClose(connection, connection.newSession({
       cwd,
       mcpServers,
       ...this.metaParams(),
@@ -1468,51 +1319,12 @@ export class ACPRoomAgent extends SimpleAdapter<ACPClientSessionState, TurnTools
       // catch-all here already treats any failure as "restore didn't work",
       // so a raced-out rejection correctly falls through to establishing a
       // fresh session instead.
-      const restored = await this.raceAgainstConnectionClose(connection, restore())
+      const restored = await raceAgainstConnectionClose(connection, restore())
       return { ok: true, modes: restored?.modes, configOptions: restored?.configOptions }
     } catch (error) {
       this.safeWarn("acp_client.session_restore_failed", { sessionId, error: asErrorMessage(error) })
       return { ok: false }
     }
-  }
-
-  private buildSessionMcpServers(backend: BandMcpBackend | null): McpServer[] {
-    const mcpServers = [...this.mcpServers]
-    if (!backend) {
-      return mcpServers
-    }
-
-    if (backend.kind === "http") {
-      const url = (backend.server as { url: string | null }).url
-      if (!url) {
-        throw new Error("Band MCP HTTP backend did not expose a URL")
-      }
-
-      mcpServers.push({
-        type: "http",
-        name: MCP_SERVER_NAME,
-        url,
-        headers: [{ name: "Authorization", value: `Bearer ${backend.authToken}` }],
-      })
-      return mcpServers
-    }
-
-    if (backend.kind === "sse") {
-      const url = (backend.server as { sseUrl: string | null }).sseUrl
-      if (!url) {
-        throw new Error("Band MCP SSE backend did not expose a URL")
-      }
-
-      mcpServers.push({
-        type: "sse",
-        name: MCP_SERVER_NAME,
-        url,
-        headers: [{ name: "Authorization", value: `Bearer ${backend.authToken}` }],
-      })
-      return mcpServers
-    }
-
-    return mcpServers
   }
 
   // One backend, and so one token, per connection: retiring the connection
@@ -1912,145 +1724,6 @@ class AcpTurnTimeoutError extends Error {}
 class AcpTurnCancelledError extends Error {}
 
 const TURN_CANCELLED = Symbol("turn-cancelled")
-
-// Captured together at install, so a turn keeps the connection, client,
-// generation, and Band backend it started on even if the connection is
-// retired under it.
-interface LiveConnection {
-  connection: ClientSideConnection;
-  client: BandACPClient;
-  generation: number;
-  // Stops the backend before the process (see `stoppingBackendFirst`).
-  handle: ACPClientConnectionHandle;
-  initializeResult: InitializeResponse;
-  backend: BandMcpBackend | null;
-}
-
-function mcpTransport(initializeResult: InitializeResponse): "http" | "sse" {
-  const mcpCapabilities = initializeResult.agentCapabilities?.mcpCapabilities
-  if (mcpCapabilities?.http) {
-    return "http"
-  }
-  if (mcpCapabilities?.sse) {
-    return "sse"
-  }
-  throw new Error(
-    "ACP agent does not advertise MCP transport support: its initialize response has "
-    + "mcpCapabilities.http and .sse both false or missing, so Band tools cannot be "
-    + "exposed to it over MCP.",
-  )
-}
-
-// An agent's own error response, or a failure that never reached the agent,
-// leaves its process usable. Anything else, such as a timeout or a closed
-// pipe, means the transport can no longer be trusted.
-function retiresConnection(error: unknown): boolean {
-  if (error instanceof AcpSessionConfigError) {
-    return error.cause !== undefined && retiresConnection(error.cause)
-  }
-  return asAcpJsonRpcError(error) === undefined
-}
-
-// Revokes Band access before the process is asked to exit, so a process that
-// lingers after SIGTERM has already lost its tools.
-function stoppingBackendFirst(handle: ACPClientConnectionHandle, backend: BandMcpBackend | null): ACPClientConnectionHandle {
-  if (!backend) {
-    return handle
-  }
-  return {
-    connection: handle.connection,
-    stop: async () => {
-      const errors: unknown[] = []
-      await isolateTeardown(errors, () => backend.stop())
-      await isolateTeardown(errors, () => handle.stop())
-      if (errors.length > 0) {
-        throw combineTeardownErrors(errors, "ACP connection stop failed")
-      }
-    },
-  }
-}
-
-/**
- * Rejects options no room could run with, so a bad config fails when the
- * adapter is built rather than on some room's first turn. Returns the command
- * as an argv array.
- */
-export function validateACPClientOptions(options: ACPClientAdapterOptions): string[] {
-  const command = Array.isArray(options.command) ? [...options.command] : [options.command]
-  if (command.length === 0 || typeof command[0] !== "string" || command[0].trim().length === 0) {
-    throw new ValidationError("ACPClientAdapter requires a command")
-  }
-
-  // Only read by `resolvePermission`, `resolveSessionMode`,
-  // `resolveSessionModel` and `resolveSessionConfig`, so a caller using none
-  // of them is never rejected over it.
-  if (options.resolvePermission || options.resolveSessionMode || options.resolveSessionModel || options.resolveSessionConfig) {
-    assertPermissionTimeoutMs(options.permissionTimeoutMs)
-  }
-
-  if (options.requireSessionMode && !options.resolveSessionMode) {
-    throw new ValidationError("ACPClientAdapter requireSessionMode needs resolveSessionMode to select the mode")
-  }
-
-  assertTurnTimeoutMs(options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS)
-  return command
-}
-
-export { assertPermissionTimeoutMs, DEFAULT_PERMISSION_TIMEOUT_MS } from "../shared/permissionTimeout";
-
-export async function createSubprocessConnection(
-  client: BandACPClient,
-  options: {
-    command: string[];
-    cwd?: string;
-    env?: Record<string, string>;
-    logger?: Logger;
-  },
-): Promise<ACPClientConnectionHandle> {
-  const acp = await acpModule.get()
-  const logger = resolveLogger(options.logger)
-  const child = spawn(options.command[0], options.command.slice(1), {
-    cwd: options.cwd,
-    env: {
-      ...process.env,
-      ...options.env,
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-  })
-
-  // `once` rejects on the child's `error` event, so a missing binary fails this
-  // connection instead of surfacing as an uncaught ENOENT.
-  await once(child, "spawn")
-  child.on("error", (error) => logger.warn("acp_client.subprocess_error", { error: error.message }))
-  // An unread stderr pipe fills up and blocks the agent.
-  const stderrTail: string[] = []
-  createInterface({ input: child.stderr, crlfDelay: Number.POSITIVE_INFINITY })
-    .on("line", (line) => {
-      logger.debug("acp_client.subprocess_stderr", { line })
-      stderrTail.push(line)
-      if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift()
-    })
-  // Only an agent dying on its own warns: one asked to stop may exit non-zero on stdin EOF.
-  let stopping = false
-  child.on("exit", (code) => {
-    if (code && !stopping) logger.warn("acp_client.subprocess_exited", { code, stderr: stderrTail.join("\n") })
-  })
-
-  const stream = acp.ndJsonStream(
-    Writable.toWeb(child.stdin),
-    Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-  )
-
-  const connection = new acp.ClientSideConnection(() => client, client.observeStream(stream))
-
-  return {
-    connection,
-    stop: () => {
-      stopping = true
-      return stopChildProcess(child)
-    },
-  }
-}
 
 // Config option id/category convention real agents use for the model
 // selector (see `ACPModelRequest`'s doc comment).

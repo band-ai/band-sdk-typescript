@@ -80,7 +80,11 @@ Two-layer pattern (mirrors A2A Gateway):
 | `ACPServer.ts` | JSON-RPC handler exposing the ACP Agent surface |
 | `BandACPServerAdapter.ts` | REST client + room/session mapping |
 | `ACPClientAdapter.ts` | Public adapter: routes each room to its own `ACPRoomAgent` |
-| `ACPRoomAgent.ts` | One room's ACP subprocess, session, and Band MCP server |
+| `clientOptions.ts` | The adapter's public options and their validation |
+| `ACPRoomAgent.ts` | One room's turns, connection, and session |
+| `subprocessConnection.ts` | Spawns the agent process and connects to it |
+| `liveConnection.ts` | What an open connection holds, and how it ends |
+| `sessionMcpServers.ts` | The MCP servers a session is offered |
 | `../shared/roomScopedAdapter.ts` | Per-room engine lifecycle shared with Cursor and Codex |
 | `../shared/roomWorkspace.ts` | Per-room workspace layout and claims |
 

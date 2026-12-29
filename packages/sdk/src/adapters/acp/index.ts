@@ -5,7 +5,7 @@ export type {
   ACPClientStdioOptions,
   ACPConfigRequest,
   ACPConfigSelections,
-} from "./ACPRoomAgent";
+} from "./clientOptions";
 
 export {
   ACPServer,

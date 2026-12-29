@@ -1,12 +1,8 @@
 import { ACPClientHistoryConverter, type ACPClientSessionState } from "../../converters/acp-client";
 import type { TurnTools } from "../../core/turn";
 import { RoomScopedAdapter } from "../shared/roomScopedAdapter";
-import {
-  ACPRoomAgent,
-  validateACPClientOptions,
-  type ACPClientAdapterOptions,
-  type ACPRoomAgentOptions,
-} from "./ACPRoomAgent";
+import { ACPRoomAgent } from "./ACPRoomAgent";
+import { validateACPClientOptions, type ACPClientAdapterOptions, type ACPRoomAgentOptions } from "./clientOptions";
 
 /**
  * Runs an external ACP agent, one subprocess per room. Each room's process
