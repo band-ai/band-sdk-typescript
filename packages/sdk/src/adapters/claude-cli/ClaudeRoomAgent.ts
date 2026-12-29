@@ -20,7 +20,6 @@ import { roomContextLines } from "../shared/roomContext";
 import { createRoomTurnLock } from "../shared/roomTurnLock";
 import { assertTurnTimeoutMs } from "../shared/turnTimeout";
 import { withTimeout } from "../shared/withTimeout";
-import { resolveAuthorizedServers } from "./authorizedServers";
 import {
   CLAUDE_DRAIN_TIMEOUT_MS,
   ClaudeCliClient,
@@ -49,6 +48,9 @@ import {
 } from "./protocol";
 import { readUsage, type ActiveTurn } from "./turn";
 import { observeTurnEvent, postEvents, type TurnEventSink } from "./turnEvents";
+
+/** How long a generation waits for the resolver before starting without them. */
+export const AUTHORIZED_SERVERS_TIMEOUT_MS = 10_000;
 
 const DEFAULT_TURN_TIMEOUT_MS = 60 * 60_000;
 // The CLI acknowledging an interrupt; the turn itself ends on its own result frame.
@@ -515,12 +517,7 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       });
       // Resolved here, per generation, so each turn's process carries what the host
       // can vouch for now - not the bearer the adapter was constructed with.
-      const authorized = await resolveAuthorizedServers(this.extraMcpServers, {
-        roomId: this.roomId,
-        ended: generation.startAbort.signal,
-        abandoned: () => generation.id !== this.generation || generation.revoked,
-        logger: this.logger,
-      });
+      const authorized = await this.resolveAuthorizedServers(generation);
       const url = backendUrl(backend);
       client = await ClaudeCliClient.start(
         this.spawnProcess,
@@ -557,6 +554,65 @@ export class ClaudeCliRoomAgent extends SimpleAdapter<ClaudeCliSessionState, Tur
       }
       throw error;
     }
+  }
+
+  /**
+   * This generation's authorized servers. A static list is used as given; a
+   * resolver is awaited under its own bound, and any failure - rejection, abort,
+   * or the bound expiring - costs the turn its extra servers alone. The CLI still
+   * starts, because Band's own server does not depend on the resolver.
+   */
+  private async resolveAuthorizedServers(generation: Generation): Promise<readonly McpServer[]> {
+    const configured = this.extraMcpServers;
+    if (configured === undefined) return [];
+    if (typeof configured !== "function") return configured;
+    // Bounded twice on purpose. The generation's own end, so a stop costs this
+    // start nothing at all; and a fixed deadline, so a host that never answers
+    // costs the turn its extra servers alone and never the turn.
+    const controller = new AbortController();
+    const onEnd = (): void => controller.abort("stopped");
+    generation.startAbort.signal.addEventListener("abort", onEnd, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort("timeout");
+    }, AUTHORIZED_SERVERS_TIMEOUT_MS);
+    try {
+      const servers = await configured(controller.signal);
+      // The bound ended this, not the host: whether the resolver settled on the way
+      // out or not, an answer that arrives after the deadline is one the turn cannot
+      // vouch for, and the person is owed a line saying the servers went missing.
+      if (timedOut) {
+        this.warnAuthorizedServers("abandoned-at-bound");
+        return [];
+      }
+      // Superseded or closed while the host thought about it: the caller's own
+      // check rejects this start, so hand back nothing rather than a list nobody
+      // will use, and never start a process on an answer nobody asked for again.
+      if (generation.id !== this.generation || generation.revoked) return [];
+      return servers;
+    } catch (error: unknown) {
+      // Only the kind of failure is named, never its message: a token host that
+      // quotes the credential it could not refresh would otherwise put that bearer
+      // in a log line, and a log is not where one belongs.
+      this.warnAuthorizedServers(timedOut ? "abandoned-at-bound" : error instanceof Error ? error.name : "unknown");
+      return [];
+    } finally {
+      clearTimeout(timer);
+      generation.startAbort.signal.removeEventListener("abort", onEnd);
+    }
+  }
+
+  /**
+   * Says a turn is starting without the person's servers. Fixed words only: no
+   * server name, no URL, no host text. Whatever failed, the reason the host gave
+   * may itself be a credential, and a log line is not where one belongs.
+   */
+  private warnAuthorizedServers(cause: string): void {
+    this.logger.warn("claude_cli.authorized_servers_failed", {
+      roomId: this.roomId,
+      cause,
+    });
   }
 
   private launch(): ClaudeLaunch {

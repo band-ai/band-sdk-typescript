@@ -2,18 +2,16 @@ import { asNonEmptyString, asRecord } from "../../core/coercion";
 import { findLatestTaskMetadata } from "../../converters/shared";
 import type { TurnTools } from "../../core/turn";
 import { customToolToOpenAISchema, type CustomToolDef } from "../../runtime/tools/customTools";
+import type { DynamicToolSpec } from "./appServerProtocol";
 import type { CodexAdapterConfig } from "./options";
 
-export interface DynamicToolSpecs {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-}
+/** A tool as offered to Codex; the schema is passed through as the tool defines it. */
+export type OfferedTool = Omit<DynamicToolSpec, "inputSchema"> & { inputSchema: unknown };
 
 export function threadStartParams(
   config: CodexAdapterConfig,
   systemPrompt: string | null,
-  dynamicTools: DynamicToolSpecs[],
+  dynamicTools: OfferedTool[],
 ) {
   return {
     model: config.model ?? null,
@@ -70,8 +68,8 @@ export function dynamicToolSpecs(
   tools: TurnTools,
   customTools: CustomToolDef[],
   includeMemoryTools: boolean,
-): DynamicToolSpecs[] {
-  const specs: DynamicToolSpecs[] = [];
+): OfferedTool[] {
+  const specs: OfferedTool[] = [];
   const seen = new Set<string>();
   const schemas = [
     ...tools.getOpenAIToolSchemas({ includeMemory: includeMemoryTools }),

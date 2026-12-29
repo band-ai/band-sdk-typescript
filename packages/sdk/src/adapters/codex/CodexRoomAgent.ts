@@ -46,7 +46,7 @@ import {
 } from "./options";
 import { emitItemCompletedEvents, safeSendEvent } from "./roomEvents";
 import { handleServerRequest } from "./serverRequests";
-import { dynamicToolSpecs, extractThreadIdFromHistory, threadResumeParams, threadStartParams, type DynamicToolSpecs } from "./thread";
+import { dynamicToolSpecs, extractThreadIdFromHistory, threadResumeParams, threadStartParams, type OfferedTool } from "./thread";
 import { isToolLikeItem, toolItemName } from "./threadItems";
 import { buildTurnInput, historyBefore } from "./turnInput";
 
@@ -751,7 +751,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     }
   }
 
-  private dynamicTools(tools: TurnTools): DynamicToolSpecs[] {
+  private dynamicTools(tools: TurnTools): OfferedTool[] {
     return dynamicToolSpecs(tools, this.customTools, this.includeMemoryTools);
   }
 

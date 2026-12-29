@@ -66,7 +66,7 @@ export function validateClaudeCliOptions(options: ClaudeCliAdapterOptions): stri
   return argv;
 }
 
-export { AUTHORIZED_SERVERS_TIMEOUT_MS } from "./authorizedServers";
+export { AUTHORIZED_SERVERS_TIMEOUT_MS } from "./ClaudeRoomAgent";
 export {
   CLAUDE_PERMISSION_TOOL,
   DEFAULT_CLAUDE_CLI_COMMAND,

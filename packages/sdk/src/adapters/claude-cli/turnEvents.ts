@@ -12,7 +12,6 @@ export interface TurnEventSink {
   roomId: string;
   observer: AgentEventListener;
   logger: Logger;
-  /** Extra tools the host executes; like Band's own, they are not the model's work. */
   localToolNames: ReadonlySet<string>;
 }
 
