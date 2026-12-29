@@ -1,0 +1,110 @@
+/**
+ * The Linear bridge against real Band rooms, with a stand-in for Linear: the
+ * webhook payloads are built here and Linear's API records what it was told.
+ */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  createLinearBridgeRuntime,
+  createSqliteSessionRoomStore,
+  handleAgentSessionEvent,
+  type HandleAgentSessionEventInput,
+} from "../../../../src/linear";
+import { LIVE_EVENT_TIMEOUT_MS } from "../../../integration/support/liveHarness";
+import { tmpRoot } from "../../../support/utils/tempWorkspace";
+import { Agents, type AgentIdentity } from "../../toolkit/agents";
+import { history, MESSAGE_TYPE } from "../../toolkit/observeMessages";
+import { CATEGORY, scenarioId } from "../../toolkit/registry";
+import { CreatedRoom } from "../../toolkit/rooms";
+
+const SCENARIO = scenarioId(CATEGORY.platform, "linearBridge");
+
+type Payload = HandleAgentSessionEventInput["payload"];
+type LinearClient = HandleAgentSessionEventInput["deps"]["linearClient"];
+
+/** Linear's API: accepts every call and offers no workflow states to move the issue to. */
+const linearClient = {
+  createAgentActivity: async () => ({ success: true }),
+  agentSessionUpdateExternalUrl: async () => ({ success: true }),
+  issue: async () => ({ id: "issue", delegateId: null }),
+  workflowStates: async () => ({ nodes: [] }),
+  updateIssue: async () => ({ success: true }),
+} as unknown as LinearClient;
+
+/** Band deletes a room in the background. */
+const DELETION_WAIT = { interval: 500, timeout: LIVE_EVENT_TIMEOUT_MS };
+
+let clock = Date.now();
+
+function event(action: string, sessionId: string, issueId: string): Payload {
+  // Each event is later than the last, as Linear's are: the bridge drops a repeated one.
+  const at = new Date(clock += 1_000);
+  return {
+    action, type: "AgentSessionEvent", appUserId: "app-user", createdAt: at, oauthClientId: "oauth-client",
+    organizationId: "org", webhookId: "webhook", webhookTimestamp: at.getTime(), promptContext: `Handle ${sessionId}`,
+    agentSession: {
+      id: sessionId, issueId, status: "active", type: "issue", appUserId: "app-user", organizationId: "org",
+      createdAt: at.toISOString(), updatedAt: at.toISOString(),
+      issue: {
+        id: issueId, title: "Investigate a bug", identifier: "INT-1", teamId: "team",
+        team: { id: "team", key: "INT", name: "Integrations" }, url: "https://linear.app/example/issue/INT-1",
+      },
+    },
+  };
+}
+
+/** The bridge running as `host`, for one issue. */
+function bridgeFor(host: AgentIdentity) {
+  const issueId = `issue-${randomUUID()}`;
+  const store = createSqliteSessionRoomStore(join(tmpRoot(), "sessions.db"));
+  const runtime = createLinearBridgeRuntime();
+  return {
+    send: (action: string, sessionId: string) => handleAgentSessionEvent({
+      payload: event(action, sessionId, issueId),
+      config: { linearAccessToken: "unused", linearWebhookSecret: "unused", roomStrategy: "issue" },
+      deps: { bandRest: host.rest, linearClient, store },
+    }, { runtime }),
+    session: async (sessionId: string) => {
+      const record = await store.getBySessionId(sessionId);
+      if (!record) throw new Error(`the bridge stored no session ${sessionId}`);
+      return record;
+    },
+    [Symbol.asyncDispose]: async () => { await store.close?.(); },
+  };
+}
+
+/** The Linear sessions and actions the room was told about, oldest first. */
+async function toldIn(roomId: string): Promise<unknown[]> {
+  return (await history({ id: roomId }, MESSAGE_TYPE.Task))
+    .map(({ metadata }) => [metadata.linear_session_id, metadata.linear_event_action]);
+}
+
+describe(SCENARIO, () => {
+  it("shares one room between sessions, replaces a deleted room, and stops at a cancellation", async () => {
+    await using host = await Agents.provision(SCENARIO, "host");
+    await using bridge = bridgeFor(host);
+
+    await Promise.all([bridge.send("created", "first"), bridge.send("created", "second")]);
+    const { bandRoomId: shared } = await bridge.session("first");
+    await using sharedRoom = new CreatedRoom(shared);
+    expect((await bridge.session("second")).bandRoomId).toBe(shared);
+    expect(await toldIn(shared)).toEqual(expect.arrayContaining([["first", "created"], ["second", "created"]]));
+
+    await sharedRoom[Symbol.asyncDispose]();
+    await expect.poll(() => host.rest.listChatParticipants(shared).then(() => "open", () => "gone"), DELETION_WAIT).toBe("gone");
+    await Promise.all([bridge.send("updated", "first"), bridge.send("updated", "second")]);
+    const { bandRoomId: replacement } = await bridge.session("first");
+    await using _replacement = new CreatedRoom(replacement);
+    expect(replacement).not.toBe(shared);
+    expect((await bridge.session("second")).bandRoomId).toBe(replacement);
+    expect(await toldIn(replacement)).toEqual(expect.arrayContaining([["first", "updated"], ["second", "updated"]]));
+
+    await bridge.send("canceled", "first");
+    expect(await bridge.session("first")).toMatchObject({ status: "canceled", bandRoomId: replacement });
+    expect(await bridge.session("second")).toMatchObject({ status: "active", bandRoomId: replacement });
+    expect((await toldIn(replacement)).at(-1)).toEqual(["first", "canceled"]);
+  });
+});
