@@ -1,6 +1,7 @@
 import { createServer } from "node:net";
 
 import { delayUntilStopped } from "../../core/signals";
+import { withoutTrailingSlashes } from "../../core/trailingSlashes";
 
 export interface OpencodeClientLike {
   createSession(input?: { title?: string }): Promise<Record<string, unknown>>;
@@ -341,7 +342,7 @@ export class HttpOpencodeClient extends SdkOpencodeClientBase {
 
   public constructor(options: HttpOpencodeClientOptions) {
     super(options);
-    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = withoutTrailingSlashes(options.baseUrl);
   }
 
   protected override async createRuntime(): Promise<ClientRuntime> {

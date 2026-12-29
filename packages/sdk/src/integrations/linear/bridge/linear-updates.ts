@@ -1,4 +1,5 @@
 import type { Logger } from "../../../core/logger";
+import { withoutTrailingSlashes } from "../../../core/trailingSlashes";
 import type { HandleAgentSessionEventInput } from "../types";
 
 export async function trySetSessionExternalUrl(input: {
@@ -15,7 +16,7 @@ export async function trySetSessionExternalUrl(input: {
     return;
   }
 
-  const base = input.appBaseUrl.replace(/\/+$/, "");
+  const base = withoutTrailingSlashes(input.appBaseUrl);
   const roomUrl = `${base}/rooms/${input.roomId}`;
   await input.linearClient.agentSessionUpdateExternalUrl(input.sessionId, {
     externalUrls: [{ label: "View in Band", url: roomUrl }],

@@ -1,4 +1,5 @@
 import { ValidationError } from "../../core/errors";
+import { withoutTrailingSlashes } from "../../core/trailingSlashes";
 
 /**
  * The canonical identity of the platform a durable journal is bound to: the
@@ -33,6 +34,6 @@ export function canonicalPlatformIdentity(endpoint: string): string {
   // `URL` already drops default ports (443/80) and lowercases scheme and host.
   const host = url.port === "" ? url.hostname : `${url.hostname}:${url.port}`;
   // A bare root path, and any trailing slash, are not a meaningful base path.
-  const path = url.pathname.replace(/\/+$/, "");
+  const path = withoutTrailingSlashes(url.pathname);
   return `${url.protocol}//${host}${path}`;
 }
