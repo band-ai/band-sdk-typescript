@@ -1,7 +1,7 @@
 import { UnsupportedFeatureError, ValidationError } from "../../core/errors";
-import { currentDelivery, toolErrorResult } from "../messageDelivery";
+import { currentDelivery, toolErrorResult } from "../turns/messageDelivery";
 import { currentTurn } from "../../core/turnScope";
-import { SCOPED_TOOL_EXECUTOR, withToolActivity } from "../workingState";
+import { SCOPED_TOOL_EXECUTOR, withToolActivity } from "../turns/workingState";
 import { resolveLogger, type Logger } from "../../core/logger";
 import { receiptIdOf, type PublicationEngine } from "../journal/publication";
 import { OperationUnsupportedError, mentionInputsAsStrings } from "../journal/operations";

@@ -3,10 +3,10 @@ import type { ContactEvent, PlatformEvent } from "../../platform/events";
 import { assertNever, RuntimeStateError } from "../../core/errors";
 import { resolveLogger, type Logger } from "../../core/logger";
 import type { MetadataMap, ParticipantRecord } from "../../contracts/dtos";
-import { Execution, type ExecutionHandler } from "../Execution";
+import { Execution, type ExecutionHandler } from "./Execution";
 import type { RoomPauseSource } from "../../contracts/events";
 import { MS_PER_SECOND } from "../../core/deadline";
-import { ExecutionContext, type ExecutionContextOptions } from "../ExecutionContext";
+import { ExecutionContext, type ExecutionContextOptions } from "./ExecutionContext";
 import type { RuntimeLifecycleState } from "../lifecycle";
 import {
   LifecycleTracker,

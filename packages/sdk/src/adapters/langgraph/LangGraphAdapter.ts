@@ -12,7 +12,7 @@ import { LazyAsyncValue } from "../shared/lazyAsyncValue";
 import { takeLast } from "../shared/history";
 import { RoundOutcome } from "../shared/toolRounds";
 import { relayReply, type TurnTools } from "../../core/turn";
-import { withNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { withNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 
 import {
   buildCustomToolIndex,

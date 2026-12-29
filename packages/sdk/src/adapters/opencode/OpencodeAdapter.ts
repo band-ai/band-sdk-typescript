@@ -1,4 +1,4 @@
-import { suppressToolActivity } from "../../runtime/workingState";
+import { suppressToolActivity } from "../../runtime/turns/workingState";
 import { AgentFailure, isAuthorizedSender } from "@band-ai/band-sdk-core";
 import { SimpleAdapter } from "../../core/simpleAdapter";
 import type { MentionInput } from "../../contracts/dtos";

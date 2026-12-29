@@ -1,7 +1,7 @@
 import { createDeferred } from "../../core/deferred";
 import type { RecoverableTurnError } from "../../core/errors";
 import type { TurnTools } from "../../core/turn";
-import { trackNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { trackNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import { opencodeMessageId } from "./messageId";
 
 // "completed" came from OpenCode; "cancelled" exits quietly and skips the timeout abort.

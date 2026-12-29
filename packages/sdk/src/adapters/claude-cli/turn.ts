@@ -1,6 +1,6 @@
 import type { Deferred } from "../../core/deferred";
 import type { TurnTools } from "../../core/turn";
-import type { trackNativeActivity } from "../../runtime/workingState";
+import type { trackNativeActivity } from "../../runtime/turns/workingState";
 import type { ClaudeCliClient } from "./client";
 import type { ClaudeTurnUsage } from "./options";
 import type { ClaudeResultFrame } from "./protocol";

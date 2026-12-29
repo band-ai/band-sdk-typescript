@@ -4,7 +4,7 @@ import { DeliveryUnknownError, isDeliveryUnknownOutput } from "../../core/delive
 import { assertNever, errorClassOf } from "../../core/errors";
 import type { Logger } from "../../core/logger";
 import { classifyFailedAttempt } from "../../client/rest/messageDelivery";
-import { cutShort } from "../turnRevocation";
+import { cutShort } from "../turns/turnRevocation";
 import { closedJournalError, JournalPublicationError, poisonedJournalError } from "./errors";
 import type { OperationCheck, OperationSettlement, RoomJournal } from "./RoomJournal";
 import { GenerationClosedError, type JournalGeneration } from "./TurnJournal";

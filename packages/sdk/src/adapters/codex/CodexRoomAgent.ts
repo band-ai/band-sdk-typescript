@@ -1,7 +1,7 @@
 import type { AgentFailure } from "@band-ai/band-sdk-core";
 
 import { SimpleAdapter } from "../../core/simpleAdapter";
-import { withNativeActivity, type NativeActivity } from "../../runtime/workingState";
+import { withNativeActivity, type NativeActivity } from "../../runtime/turns/workingState";
 import type { MentionInput } from "../../contracts/dtos";
 import type { Logger } from "../../core/logger";
 import { resolveLogger } from "../../core/logger";

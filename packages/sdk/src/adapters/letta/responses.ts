@@ -1,6 +1,6 @@
 import type { AdapterToolsProtocol } from "../../contracts/protocols";
 import { asOptionalRecord } from "../../core/coercion";
-import { withNativeActivity } from "../../runtime/workingState";
+import { withNativeActivity } from "../../runtime/turns/workingState";
 import type { LettaResponse, LettaResponseMessage } from "./client";
 
 export function extractAssistantText(messages: LettaResponseMessage[]): string | null {

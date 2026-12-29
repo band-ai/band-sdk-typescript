@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SyncBoundaryTracker } from "../../src/runtime/SyncBoundaryTracker";
+import { SyncBoundaryTracker } from "../../src/runtime/rooms/SyncBoundaryTracker";
 
 describe("SyncBoundaryTracker", () => {
   it("starts with one open boundary (the initial one) and is not complete", () => {
