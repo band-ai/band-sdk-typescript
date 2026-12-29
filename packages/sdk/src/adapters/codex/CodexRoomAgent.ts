@@ -162,6 +162,11 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
   private readonly roomThreadIds = new Map<string, string>();
   private readonly roomThreadInitPromises = new Map<string, Promise<string>>();
   private readonly needsHistoryInjection = new Set<string>();
+  // The runtime hands over the room's earlier history only on the bootstrap
+  // turn, so it is kept until a turn delivers it, and for a replacement thread.
+  private readonly bootstrapHistory = new Map<string, HistoryProvider["raw"]>();
+  // The thread an earlier session left in that history, until a resume is tried.
+  private readonly resumableThreadIds = new Map<string, string>();
   private systemPrompt: string | null = null;
 
   public constructor(options: CodexRoomAgentOptions) {
@@ -212,6 +217,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
       metadataIssueId: message.metadata?.linear_issue_id ?? null,
     });
     this.ensureSystemPrompt();
+    this.captureSessionStart(message, history, context);
 
     const config = this.getConfig(context.roomId);
     if (config.enableLocalCommands) {
@@ -232,7 +238,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
       }
     }
 
-    const { client, threadId } = await this.ensureClientAndThread(context, tools, history, message, config);
+    const { client, threadId } = await this.ensureClientAndThread(context.roomId, tools, config);
     this.debug("codex_adapter.thread.ready", {
       roomId: context.roomId,
       threadId,
@@ -298,31 +304,58 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     });
   }
 
-  private async ensureClientAndThread(
-    context: { isSessionBootstrap: boolean; roomId: string },
-    tools: TurnTools,
-    history: HistoryProvider,
+  // Runs before anything that can end the bootstrap turn early, such as a
+  // local command or a client that fails to start.
+  private captureSessionStart(
     message: PlatformMessage,
+    history: HistoryProvider,
+    { isSessionBootstrap, roomId }: { isSessionBootstrap: boolean; roomId: string },
+  ): void {
+    if (message.metadata?.linear_reset_room_session === true) {
+      this.forgetSessionStart(roomId);
+      return;
+    }
+    if (!isSessionBootstrap) {
+      return;
+    }
+
+    this.bootstrapHistory.set(roomId, history.raw);
+    if (this.roomThreadIds.has(roomId)) {
+      return;
+    }
+    this.needsHistoryInjection.add(roomId);
+    const threadId = extractThreadIdFromHistory(history.raw);
+    if (threadId) {
+      this.resumableThreadIds.set(roomId, threadId);
+    }
+  }
+
+  private forgetSessionStart(roomId: string): void {
+    this.needsHistoryInjection.delete(roomId);
+    this.bootstrapHistory.delete(roomId);
+    this.resumableThreadIds.delete(roomId);
+  }
+
+  private async ensureClientAndThread(
+    roomId: string,
+    tools: TurnTools,
     config: CodexAdapterConfig,
   ): Promise<{ client: CodexClientLike; threadId: string }> {
     let client: CodexClientLike | null = null;
     try {
-      this.debug("codex_adapter.client.ensure.start", { roomId: context.roomId });
+      this.debug("codex_adapter.client.ensure.start", { roomId });
       client = await this.ensureClient();
-      this.debug("codex_adapter.client.ensure.done", { roomId: context.roomId });
+      this.debug("codex_adapter.client.ensure.done", { roomId });
       const threadId = await this.getOrCreateThread(
         client,
-        context.roomId,
+        roomId,
         tools,
-        history,
-        context.isSessionBootstrap,
-        message.metadata?.linear_reset_room_session !== true,
         config,
       );
       return { client, threadId };
     } catch (error) {
       await this.evictOnTransportFailure(error, client);
-      return reportTurnFailure(tools, agentFailure(this.provider, asErrorMessage(error)), this.logger, { roomId: context.roomId });
+      return reportTurnFailure(tools, agentFailure(this.provider, asErrorMessage(error)), this.logger, { roomId });
     }
   }
 
@@ -342,6 +375,8 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
         "turn/start",
         toRpcParams(turnParams),
       ));
+      // Any answer but an error means Codex took the input, history included.
+      this.needsHistoryInjection.delete(roomId);
     } catch (error) {
       await this.evictOnTransportFailure(error, client);
       return reportTurnFailure(tools, agentFailure(this.provider, asErrorMessage(error)), this.logger, logContext);
@@ -546,7 +581,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     this.roomThreadIds.delete(roomId);
     this.roomThreadInitPromises.delete(roomId);
     this.roomConfigOverrides.delete(roomId);
-    this.needsHistoryInjection.delete(roomId);
+    this.forgetSessionStart(roomId);
   }
 
   public async onRuntimeStop(): Promise<void> {
@@ -720,9 +755,6 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     client: CodexClientLike,
     roomId: string,
     tools: TurnTools,
-    history: HistoryProvider,
-    isSessionBootstrap: boolean,
-    allowHistoryThreadResume: boolean,
     config: CodexAdapterConfig,
   ): Promise<string> {
     const existing = this.roomThreadIds.get(roomId);
@@ -736,11 +768,9 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     }
 
     const initPromise = (async (): Promise<string> => {
-      const resumeThreadId = isSessionBootstrap && allowHistoryThreadResume
-        ? extractThreadIdFromHistory(history.raw)
-        : null;
-
+      const resumeThreadId = this.resumableThreadIds.get(roomId);
       if (resumeThreadId) {
+        this.resumableThreadIds.delete(roomId);
         try {
           const resumed = parseThreadResponse(await client.request<unknown>(
             "thread/resume",
@@ -752,6 +782,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
           const threadId = resumed.thread.id;
           this.assertCurrentClient(client);
           this.roomThreadIds.set(roomId, threadId);
+          this.needsHistoryInjection.delete(roomId);
           await this.sendThreadMappingEvent(tools, roomId, threadId, "resumed");
           this.assertCurrentClient(client);
           return threadId;
@@ -764,12 +795,7 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
             threadId: resumeThreadId,
             error,
           });
-          this.needsHistoryInjection.add(roomId);
         }
-      }
-
-      if (isSessionBootstrap && allowHistoryThreadResume && !resumeThreadId) {
-        this.needsHistoryInjection.add(roomId);
       }
 
       const started = parseThreadResponse(await client.request<unknown>(
@@ -897,8 +923,10 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     const items: Array<{ type: "text"; text: string }> = [];
 
     if (this.needsHistoryInjection.has(input.roomId)) {
-      this.needsHistoryInjection.delete(input.roomId);
-      const context = this.formatHistoryContext(input.history.raw, input.maxHistoryMessages);
+      const context = this.formatHistoryContext(
+        this.historyBefore(input.message, input.history, input.roomId),
+        input.maxHistoryMessages,
+      );
       if (context) {
         items.push({ type: "text", text: context });
       }
@@ -914,6 +942,17 @@ export class CodexRoomAgent extends SimpleAdapter<HistoryProvider, TurnTools> {
     });
 
     return items;
+  }
+
+  // After bootstrap, the runtime's history holds only what the room has said
+  // since, the current message included.
+  private historyBefore(message: PlatformMessage, history: HistoryProvider, roomId: string): HistoryProvider["raw"] {
+    const liveIds = new Set(history.raw.map((entry) => entry.id).filter(Boolean));
+    const earlier = (this.bootstrapHistory.get(roomId) ?? []).filter((entry) => !liveIds.has(entry.id));
+    // The set drops entries without an id that a bootstrap turn holds in both lists.
+    return [...new Set([...earlier, ...history.raw])]
+      .filter((entry) => !entry.id || entry.id !== message.id)
+      .sort((a, b) => Date.parse(String(a.created_at)) - Date.parse(String(b.created_at)) || 0);
   }
 
   private formatHistoryContext(

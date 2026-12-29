@@ -53,6 +53,8 @@ export interface PostOptions {
   readonly messageType?: string;
   /** The display name the platform sends; the sender id by default. */
   readonly senderName?: string | null;
+  /** Sent beside the mentions. */
+  readonly metadata?: Record<string, unknown>;
 }
 
 /** The agent's identity as `getAgentMe` reports it. */
@@ -839,7 +841,7 @@ export class BandPlatform implements AsyncDisposable {
       .map(({ id, name, type, handle }) => wireMention({ id, name, handle: handle ?? null, type: type.toLowerCase() }));
     return {
       id: `msg-${randomUUID()}`, content, message_type: options.messageType ?? "text", sender_id: senderId,
-      sender_type: options.senderType ?? "User", sender_name: options.senderName === undefined ? senderId : options.senderName, metadata: { mentions }, inserted_at: now(), updated_at: now(),
+      sender_type: options.senderType ?? "User", sender_name: options.senderName === undefined ? senderId : options.senderName, metadata: { ...options.metadata, mentions }, inserted_at: now(), updated_at: now(),
     };
   }
 
